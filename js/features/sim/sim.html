@@ -7,7 +7,16 @@
 </head>
 <body>
     <h1 style="font-family: Arial; text-align: center;">SCB Simulation Page</h1>
-    <div style="height: 500px; width: 500px; background-color: black;" id="reader"></div>
+
+    <div style="height: 100%; width: 100%; display: flex;">
+        <div style="width: 500px; background-color: black;" id="reader"></div>
+        <div style="width: 500px; height: 300px; background-color: rgb(218, 218, 218);">
+        
+            <p style="font-family: Arial; margin-left: 10px;" id="scanOut"></p>
+
+        </div>
+    </div>
+    
     <script src="https://unpkg.com/html5-qrcode"></script>
     <script src="sim.js"></script>
 </body>

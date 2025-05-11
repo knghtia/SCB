@@ -15,6 +15,27 @@
             <p style="font-family: Arial; margin-left: 10px;" id="scanOut"></p>
 
         </div>
+        <div id="keypadContainer" style="width: 300px; height: 300px">
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-left: 20px;" id="keypad">
+                <p id="keypadText" style="grid-column: span 3; text-align: center; font-family: Arial; font-size: 18px; border: 1px solid black; height: 30px;"></p>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(1)">1</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(2)">2</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(3)">3</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(4)">4</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(5)">5</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(6)">6</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(7)">7</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(8)">8</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(9)">9</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleKeyPress(0)">0</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleEnter()">Enter</button>
+                <button style="padding: 20px; font-size: 18px;" onclick="handleClear()">Clear</button>
+            </div>
+        </div>
+    </div>
+    <div style="display: flex; justify-content: center; margin-top: 20px;">
+        <button id="sim1" style="margin-right: 10px; padding: 10px 20px; font-family: Arial;" onclick="setSim1True()">Sim1</button>
+        <button id="sim2" style="padding: 10px 20px; font-family: Arial;" onclick="setSim2True()">Sim2</button>
     </div>
     
     <script src="https://unpkg.com/html5-qrcode"></script>

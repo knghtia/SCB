@@ -8,11 +8,11 @@
 <body>
     <h1 style="font-family: Arial; text-align: center;">SCB Simulation Page</h1>
 
-    <div style="height: 100%; width: 100%; display: flex;">
-        <div style="width: 500px; background-color: black;" id="reader"></div>
-            
-        <canvas style="width: 500px; height: 300px; border: 1px solid black;" id="qrCanvas"></canvas>
-
+    <div style="height: 100%; width: 100%;">
+        <div style="width: 100px; height: 50px; margin: 20px auto; cursor: pointer; border: 2px solid black;" onclick="buttonClick()" id="button"></div>
+        <div style="width: 400px; height: 400px; margin: auto; position: relative; border: 1px solid black;" id="wrapper">
+            <div style="width: 400px; height: 400px; position: absolute;" id="reader"></div>
+        </div>
     </div>
     
     <script src="https://unpkg.com/html5-qrcode"></script>

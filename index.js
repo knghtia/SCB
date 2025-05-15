@@ -1,4 +1,3 @@
-var QRCode = require("qrcode");
-window.QRCode = QRCode;
+globalThis.QRCode = require("qrcode");
 
 // load all modules here, this file acts as a wrapper

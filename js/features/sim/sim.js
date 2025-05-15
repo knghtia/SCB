@@ -1,39 +1,35 @@
 var scanOut = document.getElementById("scanOut");
 var html5QrcodeScanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 250 });
+var button = document.getElementById("button");
+var canvas = document.getElementById("qrCanvas");
 
-var sim1 = true;
-var sim2 = false;
+var wrapper = document.getElementById("wrapper");
 
+var hasScanned = false;
 var input = document.getElementById("keypadText");
 
-html5QrcodeScanner.render(onScanSuccess, onScanError);
+var canvas = document.createElement("canvas");
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-QRCode.toCanvas(document.getElementById('qrCanvas'), 'sample text', function (error) {
-    if (error) console.error(error)
-    console.log('success!');
-  })
+
 
 function onScanSuccess(decodedText, decodedResult) {
     // Handle on success condition with the decoded text or result.
     console.log("Scan result: ${decodedText}", decodedResult);
     
-    if(scanOut.textContent == "") scanOut.textContent = decodedText;
-    else if(scanOut.textContent == decodedText){
-        alert("Correct");
-        html5QrcodeScanner.clear();
-    }
+    html5QrcodeScanner.clear();
 
-    if(sim1 == true) html5QrcodeScanner.clear();
-    else if(sim2 == true){
+    var output = "www.google.com";
+    canvas.style = "left: 35%; top: 35%; position: absolute;";
+    canvas.id = "qrCanvas";
 
-        html5QrcodeScanner.pause(true);
-        sleep(2000).then(() => {
-            html5QrcodeScanner.resume();
-            
-        });
-        
-    }
+    wrapper.appendChild(canvas);
+
+    QRCode.toCanvas(canvas, output, function (error) {
+        if (error) console.error(error)
+        console.log('success!');
+    })
 
 }
 
@@ -43,22 +39,22 @@ function onScanError(errorMessage){
 
 }
 
-function handleKeyPress(key){
+function buttonClick(){
 
-    input.textContent += key;
-
-}
-
-function handleEnter(){
-    console.log("Input: " + input.textContent);
-    console.log("ScanOut: " + scanOut.textContent);
-
-    if(input.textContent == scanOut.textContent){
-        alert("Correct");
+    button.style.backgroundColor = "black";
+    
+    if(!hasScanned) {
+        html5QrcodeScanner.render(onScanSuccess, onScanError);
+        hasScanned = true;
+    }
+    else {
+        canvas.remove();
+        html5QrcodeScanner.clear();
+        hasScanned = false;
     }
 
-}
+    sleep(100).then(() => {
+        button.style.backgroundColor = "white";
+    });
 
-function handleClear(){
-    input.textContent = "";
 }

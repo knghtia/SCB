@@ -4,7 +4,13 @@ require('dotenv').config();
 const { createCanvas, loadImage } = require('canvas');
 const QRCode = require('qrcode');
 
+const port = process.env.PORT || 8080;
+
 app.set("view engine", "ejs")
+
+app.get("/", (req, res) => {
+    res.send("hello");
+});
 
 app.get("/p", (req, res) => {
 
@@ -49,7 +55,7 @@ app.get("/p", (req, res) => {
             );
 
     }
-})
+});
 
-app.listen(8080)
+app.listen(port);
 

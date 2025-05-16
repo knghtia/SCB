@@ -2,14 +2,14 @@
     "version": 2,
     "builds": [
         {
-            "src": "./js/backend/server.js",
+            "src": "./index.js",
             "use": "@vercel/node"
         }
     ],
     "routes": [
         {
-            "src": "./js/backend/(.*)",
-            "dest": "./js/backend/server.js"
+            "src": "/(.*)",
+            "dest": "/"
         }
     ]
 }

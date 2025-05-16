@@ -8,7 +8,7 @@
     ],
     "routes": [
         {
-            "src": "/(.*)",
+            "src": "./js/backend/(.*)",
             "dest": "./js/backend/server.js"
         }
     ]

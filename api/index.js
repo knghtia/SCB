@@ -12,7 +12,7 @@ app.get("/", (req, res) => {
     res.send("hello");
 });
 
-app.get("/p", (req, res) => {
+app.get("/p/", (req, res) => {
 
     res.send(req.query.email + " " + req.query.code);
     var emailID = req.query.email;

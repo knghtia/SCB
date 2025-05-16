@@ -22,7 +22,7 @@ function onScanSuccess(decodedText, decodedResult) {
 
     var code = Math.floor(1000 + Math.random() * 9000);
 
-    var output = "http://localhost:8080/p?email=" + decodedResult + "&code=" + code;
+    var output = "https://smart-courier-box.vercel.app/p?email=" + decodedResult + "&code=" + code;
     canvas.style = "left: 35%; top: 35%; position: absolute;"; // how do i center  this
     canvas.id = "qrCanvas";
 

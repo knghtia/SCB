@@ -12,27 +12,50 @@ var canvas = document.createElement("canvas");
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+var code = 0;
 
 
 function onScanSuccess(decodedText, decodedResult) {
-    // Handle on success condition with the decoded text or result.
-    console.log("Scan result: ${decodedText}", decodedResult);
-    
-    html5QrcodeScanner.clear();
 
-    var code = Math.floor(1000 + Math.random() * 9000);
-    
+    if(code == 0){
 
-    var output = "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + code;
-    canvas.style = "left: 35%; top: 35%; position: absolute;"; // how do i center  this
-    canvas.id = "qrCanvas";
+        if(isValidEmail(decodedText)){
 
-    wrapper.appendChild(canvas);
+            // Handle on success condition with the decoded text or result.
+            console.log("Scan result: ${decodedText}", decodedResult);
+            
+            html5QrcodeScanner.clear();
 
-    QRCode.toCanvas(canvas, output, function (error) {
-        if (error) console.error(error)
-        console.log('success!');
-    })
+            code = Math.floor(1000 + Math.random() * 9000);
+            
+            button.style.backgroundColor = "green";
+
+            var output = "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + code;
+            canvas.style = "left: 27%; top: 27%; position: absolute;"; // how do i center  this
+            canvas.id = "qrCanvas";
+
+            wrapper.appendChild(canvas);
+
+            QRCode.toCanvas(canvas, output, function (error) {
+                if (error) console.error(error)
+                console.log('success!');
+            })
+        }
+        else console.log("invalid qr code");
+
+    }
+    else{
+
+        if(decodedText == code){
+
+            button.style.backgroundColor = "white";
+            alert("SCB opened");
+            code = 0;
+            html5QrcodeScanner.clear();
+
+        }
+
+    }
 
 }
 
@@ -57,7 +80,16 @@ function buttonClick(){
     }
 
     sleep(100).then(() => {
-        button.style.backgroundColor = "white";
+
+        if(code != 0) {
+            button.style.backgroundColor = "red";
+        }
+        else button.style.backgroundColor = "white";
     });
 
+}
+
+function isValidEmail(email) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
 }

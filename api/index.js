@@ -6,15 +6,14 @@ const QRCode = require('qrcode');
 
 const port = process.env.PORT || 8080;
 
-app.set("view engine", "ejs")
-
 app.get("/", (req, res) => {
-    res.send("hello");
+    res.sendFile(__dirname + "/index.html");
 });
 
 app.get("/p/", (req, res) => {
 
-    res.send(req.query.email + " " + req.query.code);
+    res.sendFile(__dirname + "/index.html");
+    console.log(req.query.email + " " + req.query.code);
     var emailID = req.query.email;
     var code = req.query.code;
 

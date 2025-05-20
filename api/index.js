@@ -22,19 +22,6 @@ async function sendEmail(emailID, passcode) {
         greetingTimeout: 15_000,
     });
 
-    await new Promise((resolve, reject) => {
-        // verify connection configuration
-        transporter.verify(function (error, success) {
-            if (error) {
-                console.log(error);
-                reject(error);
-            } else {
-                console.log("Server is ready to take our messages");
-                resolve(success);
-            }
-        });
-    });
-
     const base64Data = passcode.split(',')[1];
     const imgBuffer = Buffer.from(base64Data, 'base64');
 
@@ -57,8 +44,16 @@ async function sendEmail(emailID, passcode) {
     };
 
     await new Promise((resolve, reject) => {
-    // send mail
-        return transporter.sendMail(mailOptions);
+        // send mail
+        transporter.sendMail(mailOptions, (err, info) => {
+            if (err) {
+                console.error(err);
+                reject(err);
+            } else {
+                console.log(info);
+                resolve(info);
+            }
+        });
     });
 
 }
@@ -66,7 +61,7 @@ async function sendEmail(emailID, passcode) {
 app.get("/p/", async (req, res) => {
 
     try {
-
+        
         res.sendFile(__dirname + "/index.html");
         var emailID = req.query.email;
         var code = req.query.code;
@@ -82,14 +77,10 @@ app.get("/p/", async (req, res) => {
         }
 
         var keyCanvas = createCanvas(200, 200);
-
         await QRCode.toCanvas(keyCanvas, code)
-
         const passcode = keyCanvas.toDataURL('image/png');
-
+        
         const info = await sendEmail(emailID, passcode);
-
-        console.log('Email sent:', info.response);
 
     }
     catch (error) {

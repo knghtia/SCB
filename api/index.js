@@ -13,15 +13,13 @@ app.get("/", (req, res) => {
 async function sendEmail(emailID, passcode) {
     // Set up Nodemailer transporter
     const transporter = nodemailer.createTransport({
-        port: 465,
-        service: 'smtp.gmail.com',
+        service: 'gmail',
         auth: {
             user: process.env.EMAIL,
             pass: process.env.APPKEY,
         },
         connectionTimeout: 30_000,
         greetingTimeout: 15_000,
-        secure: true,
     });
 
     await new Promise((resolve, reject) => {

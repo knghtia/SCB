@@ -44,6 +44,8 @@ app.get("/p/", (req, res) => {
                 user: process.env.EMAIL,
                 pass: process.env.APPKEY,
             },
+            connectionTimeout: 30_000,
+            greetingTimeout: 15_000,
         });
 
         // Compose email

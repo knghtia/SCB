@@ -11,9 +11,7 @@
         <a href="../js/features/register/register.html" style="padding: 0.75rem 1.5rem; background-color: #3599dc; color: #fff; border: none; border-radius: 4px; font-size: 1rem; margin-bottom: 1rem; cursor: pointer;">
             Return to home
         </a>
-        <a id="reload" href="" style="display: none; padding: 0.75rem 1.5rem; background-color: #eee; color: #333; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer;">
-            Reload Page
-        </a>
+
     </div>
     <script>
 
@@ -23,11 +21,8 @@
         for (const [key, value] of params.entries()) {
             paramObj[key] = value;
         }
-        if (Object.keys(paramObj).length === 0) console.log("No URL parameters found.");
-        else {
-            document.getElementById('message').textContent = "Request sent successfully, you can close this page now.";
-            document.getElementById('reload').style.display = "block";
-        }
+        if (Object.keys(paramObj).length === 0)console.log("No URL parameters found.");
+        else document.getElementById('message').textContent = "Request sent successfully, you can close this page now.";
         
     </script>
 </body>

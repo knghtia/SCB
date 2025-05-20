@@ -32,13 +32,15 @@ app.get("/p/", async (req, res) => {
         
         // Set up Nodemailer transporter
     const transporter = nodemailer.createTransport({
-        service: 'gmail',
+        port: 465,
+        host: "smtp.gmail.com",
         auth: {
             user: process.env.EMAIL,
             pass: process.env.APPKEY,
         },
         connectionTimeout: 30_000,
         greetingTimeout: 15_000,
+        secure: true,
     });
 
     const base64Data = passcode.split(',')[1];
@@ -74,7 +76,7 @@ app.get("/p/", async (req, res) => {
             }
         });
     });
-    
+
 });
 
 app.listen(port);

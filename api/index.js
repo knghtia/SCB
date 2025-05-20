@@ -10,8 +10,29 @@ app.get("/", (req, res) => {
     res.sendFile(__dirname + "/index.html");
 });
 
-async function sendEmail(emailID, passcode) {
-    // Set up Nodemailer transporter
+app.get("/p/", async (req, res) => {
+
+    try {
+        
+        res.sendFile(__dirname + "/index.html");
+        var emailID = req.query.email;
+        var code = req.query.code;
+
+        function isValidEmail(email) {
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            return emailRegex.test(email);
+        }
+
+        if (!isValidEmail(emailID)) {
+            console.log("Invalid email address.");
+            return res.status(400).send("Invalid email address");
+        }
+
+        var keyCanvas = createCanvas(200, 200);
+        await QRCode.toCanvas(keyCanvas, code)
+        const passcode = keyCanvas.toDataURL('image/png');
+        
+        // Set up Nodemailer transporter
     const transporter = nodemailer.createTransport({
         service: 'gmail',
         auth: {
@@ -55,32 +76,6 @@ async function sendEmail(emailID, passcode) {
             }
         });
     });
-
-}
-
-app.get("/p/", async (req, res) => {
-
-    try {
-        
-        res.sendFile(__dirname + "/index.html");
-        var emailID = req.query.email;
-        var code = req.query.code;
-
-        function isValidEmail(email) {
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            return emailRegex.test(email);
-        }
-
-        if (!isValidEmail(emailID)) {
-            console.log("Invalid email address.");
-            return res.status(400).send("Invalid email address");
-        }
-
-        var keyCanvas = createCanvas(200, 200);
-        await QRCode.toCanvas(keyCanvas, code)
-        const passcode = keyCanvas.toDataURL('image/png');
-        
-        const info = await sendEmail(emailID, passcode);
 
     }
     catch (error) {

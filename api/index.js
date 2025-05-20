@@ -11,8 +11,6 @@ app.get("/", (req, res) => {
 });
 
 app.get("/p/", async (req, res) => {
-
-    try {
         
         res.sendFile(__dirname + "/index.html");
         var emailID = req.query.email;
@@ -76,11 +74,7 @@ app.get("/p/", async (req, res) => {
             }
         });
     });
-
-    }
-    catch (error) {
-        console.error("Error sending email:", error);
-    }
+    
 });
 
 app.listen(port);

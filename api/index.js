@@ -1,5 +1,5 @@
 const app = require('express')();
-const Client = require('@emailjs/nodejs');
+const nodemailer = require('nodemailer');
 require('dotenv').config();
 const { createCanvas, loadImage } = require('canvas');
 const QRCode = require('qrcode');
@@ -22,10 +22,7 @@ app.get("/p/", (req, res) => {
         return emailRegex.test(email);
     }
 
-    if (!isValidEmail(emailID)) {
-        console.log("Invalid email address.");
-        // Optionally, handle invalid email (e.g., show error, stop execution)
-    }
+    if (!isValidEmail(emailID)) console.log("Invalid email address.");
     else {
 
         var keyCanvas = createCanvas(200, 200);
@@ -36,22 +33,45 @@ app.get("/p/", (req, res) => {
 
         var passcode = keyCanvas.toDataURL('image/png');
 
-        var params = {
-            email: emailID,
-            passcode: passcode,
-        }
+        // send qr code email
+        const base64Data = passcode.split(',')[1];
+        const imgBuffer = Buffer.from(base64Data, 'base64');
 
-        Client.send("service_agd4kkq", "template_oelx3l9", params, {
-            publicKey: process.env.PUBLICKEY,
-            privateKey: process.env.PRIVATEKEY,
-        })
-            .then((response) => {
-                console.log('SUCCESS!', response.status, response.text);
+        // Set up Nodemailer transporter
+        const transporter = nodemailer.createTransport({
+            service: 'gmail', // or another provider
+            auth: {
+                user: process.env.EMAIL,
+                pass: process.env.APPKEY,
             },
-                (err) => {
-                    console.log('FAILED...', err);
-                },
-            );
+        });
+
+        // Compose email
+        const mailOptions = {
+            from: `"QR Bot" <${process.env.EMAIL}>`,
+            to: emailID,
+            subject: 'Your QR Code',
+            html: `<p>Your parcel has been delivered!<br>Here is your QR code:</p>
+                <img src="cid:qrcode" /><br>
+                <p>Thank you for using Smart Courier Box!</p>`,
+            attachments: [
+                {
+                    filename: 'qrcode.png',
+                    content: imgBuffer,
+                    cid: 'qrcode',
+                    contentType: 'image/png',
+                }
+            ]
+        };
+
+        // Send email
+        transporter.sendMail(mailOptions, (error, info) => {
+            if (error) {
+                console.error('Error sending email:', error);
+            } else {
+                console.log('Email sent:', info.response);
+            }
+        });
 
     }
 });

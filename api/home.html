@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Firebase Login Test</title>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  </head>
+  <body>
+    <h2>Sign Up</h2>
+    <input type="email" id="signup-email" placeholder="Email" />
+    <input type="password" id="signup-password" placeholder="Password" />
+    <button onclick="signUp()">Sign Up</button>
+    <script>
+      function signUp() {
+        const email = document.getElementById('signup-email').value;
+        const password = document.getElementById('signup-password').value;
+        fetch('/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        })
+        .then(response => response.json())
+        .then(data => {
+          alert('Sign up successful!');
+        })
+        .catch(error => {
+          alert('Sign up failed.');
+        });
+      }
+    </script>
+
+    <h2>Log In</h2>
+    <input type="email" id="login-email" placeholder="Email" />
+    <input type="password" id="login-password" placeholder="Password" />
+    <button onclick="logIn()">Log In</button>
+    <script>
+      function logIn() {
+      const email = document.getElementById('login-email').value;
+      const password = document.getElementById('login-password').value;
+      fetch('/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      })
+      .then(response => response.json())
+      .then(data => {
+        document.getElementById('user-info').innerText = 'Logged in as: ' + email;
+        alert('Login successful!');
+      })
+      .catch(error => {
+        alert('Login failed.');
+      });
+      }
+    </script>
+
+    <h2>User Info</h2>
+    <div id="user-info">Not logged in</div>
+    <button onclick="logOut()">Log Out</button>
+    <script>
+      function logOut() {
+        fetch('/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' }
+        })
+        .then(response => response.json())
+        .then(data => {
+          document.getElementById('user-info').innerText = 'Not logged in';
+          alert('Logged out successfully!');
+        })
+        .catch(error => {
+          alert('Logout failed.');
+        });
+      }
+    </script>
+  </body>
+</html>

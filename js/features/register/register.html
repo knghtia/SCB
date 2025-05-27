@@ -3,21 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Login</title>
+  <title>Enhanced Login</title>
   <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
     body {
       font-family: Arial, sans-serif;
-      background: #f5f5f5;
-      height: 100vh;
+      background: linear-gradient(135deg, #a0c4ff, #bdb2ff);
+      min-height: 100vh;
+    }
+
+    .navbar {
+      background-color: rgba(255, 255, 255, 0.85);
+      padding: 15px 30px;
       display: flex;
-      justify-content: center;
+      justify-content: space-between;
       align-items: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+
+    .navbar h1 {
+      font-size: 24px;
+      color: #333;
     }
 
     .sign-in-button {
       cursor: pointer;
       font-weight: bold;
       color: #007bff;
+      background-color: white;
+      border: 1px solid #007bff;
+      padding: 8px 16px;
+      border-radius: 6px;
+      transition: all 0.3s ease;
+    }
+
+    .sign-in-button:hover {
+      background-color: #007bff;
+      color: white;
     }
 
     .avatar {
@@ -25,10 +52,30 @@
       color: green;
     }
 
+    .main-content {
+      padding: 60px 30px;
+      text-align: center;
+      transition: filter 0.4s ease;
+    }
+
+    .main-content h2 {
+      font-size: 32px;
+      margin-bottom: 20px;
+      color: white;
+      text-shadow: 1px 1px 2px rgba(0,0,0,0.3);
+    }
+
+    .main-content p {
+      font-size: 18px;
+      color: #f0f0f0;
+      max-width: 700px;
+      margin: 0 auto;
+    }
+
     .modal-overlay {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0,0,0,0.7);
+      background: rgba(0,0,0,0.6);
       display: none;
       justify-content: center;
       align-items: center;
@@ -38,13 +85,21 @@
     .modal {
       background: white;
       padding: 30px;
-      border-radius: 8px;
+      border-radius: 10px;
       width: 350px;
       position: relative;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.25);
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-20px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
     .form-group {
       margin-bottom: 15px;
+      text-align: left;
     }
 
     .form-group label {
@@ -55,22 +110,26 @@
 
     .form-group input {
       width: 100%;
-      padding: 8px;
-      box-sizing: border-box;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
     }
 
     .form-actions {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      margin-top: 15px;
     }
 
     button {
       background: #007bff;
       color: white;
-      padding: 10px;
+      padding: 10px 20px;
       border: none;
-      border-radius: 4px;
+      border-radius: 5px;
       cursor: pointer;
+      font-weight: bold;
     }
 
     .toggle-text {
@@ -91,13 +150,23 @@
       0% { transform: rotate(0deg); }
       100% { transform: rotate(360deg); }
     }
+
+    .blurred {
+      filter: blur(5px);
+    }
   </style>
 </head>
 <body>
 
-  <div>
+  <div class="navbar">
+    <h1>My App</h1>
     <span id="signInBtn" class="sign-in-button">Sign In</span>
     <span id="avatar" class="avatar" style="display:none;">👤 Logged In | <a href="#" onclick="logout()">Logout</a></span>
+  </div>
+
+  <div class="main-content" id="mainContent">
+    <h2>Welcome to Our Service</h2>
+    <p> Thank you for your guys use our service</p>
   </div>
 
   <!-- Login Modal -->
@@ -152,11 +221,16 @@
   const loginModal = document.getElementById('loginModal');
   const registerModal = document.getElementById('registerModal');
   const spinner = document.getElementById('spinner');
+  const mainContent = document.getElementById('mainContent');
 
-  signInBtn.onclick = () => loginModal.style.display = 'flex';
+  signInBtn.onclick = () => {
+    loginModal.style.display = 'flex';
+    mainContent.classList.add('blurred');
+  }
 
   function closeModal() {
     loginModal.style.display = 'none';
+    mainContent.classList.remove('blurred');
   }
 
   function switchToRegister() {
@@ -166,6 +240,7 @@
 
   function closeRegister() {
     registerModal.style.display = 'none';
+    loginModal.style.display = 'flex';
   }
 
   function logout() {
@@ -174,11 +249,10 @@
   }
 
   function updateUI(loggedIn) {
-    signInBtn.style.display = loggedIn ? 'none' : 'inline';
-    avatar.style.display = loggedIn ? 'inline' : 'none';
+    signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
+    avatar.style.display = loggedIn ? 'inline-block' : 'none';
   }
 
-  // Login simulation
   document.getElementById('loginForm').onsubmit = function(e) {
     e.preventDefault();
     spinner.style.display = 'inline-block';
@@ -187,6 +261,7 @@
       localStorage.setItem('authToken', 'dummyToken');
       spinner.style.display = 'none';
       loginModal.style.display = 'none';
+      mainContent.classList.remove('blurred');
       updateUI(true);
     }, 1000);
   }
@@ -198,7 +273,7 @@
     loginModal.style.display = 'flex';
   }
 
-  // Check login on load
+  // Auto show correct state
   if (localStorage.getItem('authToken')) {
     updateUI(true);
   }

@@ -303,7 +303,7 @@
                     generatedCode = generatePickupCode();
                     
                     // Display QR code
-                    QRCode.toCanvas(qrCanvas, generatedCode, {
+                    QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + generatedCode, {
                         width: 200,
                         margin: 2
                     }, function(error) {

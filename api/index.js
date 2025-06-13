@@ -31,7 +31,13 @@ app.get("/", (req, res) => {
 
 app.get("/home", (req, res) => {
 
-    res.sendFile(__dirname + "/home.html");
+    res.sendFile(__dirname + "/register.html");
+
+});
+
+app.get("/profile", (req, res) => {
+
+    res.sendFile(__dirname + "/profile.html");
 
 });
 
@@ -41,6 +47,7 @@ app.post("/signup", async (req, res) => {
     try {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         console.log("Signed up as " + userCredential.user.email);
+        genInitQRCode(userCredential.user.email);
         res.json({ success: true, user: userCredential.user.email });
     } catch (error) {
         console.error("Error:", error.message);
@@ -72,17 +79,6 @@ app.post("/logout", async (req, res) => {
         res.status(400).json({ success: false, error: error.message });
     }
 });
-
-// Auth state endpoint
-// app.post("/authstate", (req, res) => {
-//     onAuthStateChanged(auth, (user) => {
-//         if (user) {
-//             res.json({ loggedIn: true, user: user.email });
-//         } else {
-//             res.json({ loggedIn: false });
-//         }
-//     });
-// });
 
 app.get("/p/", (req, res) => {
 
@@ -134,3 +130,32 @@ app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
 });
 
+function genInitQRCode(email) {
+
+    var canvas = createCanvas(200, 200);
+
+    QRCode.toCanvas(canvas, email, function (error) {
+        if (error) console.error(error)
+        console.log('success!');
+    })
+
+    var passcode = canvas.toDataURL('image/png');
+
+    var params = {
+        email: email,
+        passcode: passcode,
+    }
+
+    Client.send("service_agd4kkq", "template_cs45zyc", params, {
+        publicKey: process.env.PUBLICKEY,
+        privateKey: process.env.PRIVATEKEY,
+    })
+        .then((response) => {
+            console.log('SUCCESS!', response.status, response.text);
+        },
+            (err) => {
+                console.log('FAILED...', err);
+            },
+        );
+
+}

@@ -129,6 +129,7 @@ app.get("/p/", (req, res) => {
             },
                 (err) => {
                     console.log('FAILED...', err);
+                    
                 },
             );
 
@@ -139,7 +140,7 @@ app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
 });
 
-function genInitQRCode(email) {
+async function genInitQRCode(email) {
 
     var canvas = createCanvas(200, 200);
 

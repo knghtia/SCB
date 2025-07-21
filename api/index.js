@@ -149,11 +149,11 @@ async function genInitQRCode(email) {
         passcode: passcode,
     }
 
-    var sent = 0;
+    //var sent = 0;
 
-    while(sent < 5){
+    //while(sent < 5){
 
-        console.log("Sending... " + sent);
+        //console.log("Sending... " + sent);
 
         await Client.send("service_agd4kkq", "template_z6zcllo", params, {
             publicKey: process.env.PUBLICKEY,
@@ -161,14 +161,14 @@ async function genInitQRCode(email) {
         })
             .then((response) => {
                 console.log('SUCCESS!', response.status, response.text);
-                sent = 5;
+                //sent = 5;
             },
                 (err) => {
                     console.log('FAILED...', err);
-                    sent++;
+                    //sent++;
                 },
             );
 
-    }
+    //}
 
 }

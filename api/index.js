@@ -155,7 +155,7 @@ async function genInitQRCode(email) {
 
         //console.log("Sending... " + sent);
 
-        await Client.send("service_agd4kkq", "template_z6zcllo", params, {
+        Client.send("service_agd4kkq", "template_z6zcllo", params, {
             publicKey: process.env.PUBLICKEY,
             privateKey: process.env.PRIVATEKEY,
         })

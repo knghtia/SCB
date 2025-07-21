@@ -149,16 +149,23 @@ async function genInitQRCode(email) {
         passcode: passcode,
     }
 
-    Client.send("service_agd4kkq", "template_z6zcllo", params, {
-        publicKey: process.env.PUBLICKEY,
-        privateKey: process.env.PRIVATEKEY,
-    })
-        .then((response) => {
-            console.log('SUCCESS!', response.status, response.text);
-        },
-            (err) => {
-                console.log('FAILED...', err);
+    var sent = 0;
+
+    while(sent < 5){
+
+        Client.send("service_agd4kkq", "template_z6zcllo", params, {
+            publicKey: process.env.PUBLICKEY,
+            privateKey: process.env.PRIVATEKEY,
+        })
+            .then((response) => {
+                console.log('SUCCESS!', response.status, response.text);
             },
-        );
+                (err) => {
+                    console.log('FAILED...', err);
+                    sent++;
+                },
+            );
+
+    }
 
 }

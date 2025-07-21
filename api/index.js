@@ -113,20 +113,14 @@ app.get("/p/", (req, res) => {
     }
     else {
 
-        var keyCanvas = createCanvas(200, 200);
-
-        QRCode.toCanvas(keyCanvas, code, function (error) {
-            if (error) console.error(error)
-        })
-
-        var passcode = keyCanvas.toDataURL('image/png');
+        var passcode = "https://smart-courier-box.vercel.app/qr?code=" + code;
 
         var params = {
             email: emailID,
             passcode: passcode,
         }
 
-        Client.send("service_agd4kkq", "template_oelx3l9", params, {
+        Client.send("service_agd4kkq", "template_z1lh75k", params, {
             publicKey: process.env.PUBLICKEY,
             privateKey: process.env.PRIVATEKEY,
         })
@@ -148,21 +142,14 @@ app.listen(port, () => {
 
 async function genInitQRCode(email) {
 
-    var canvas = createCanvas(200, 200);
-
-    QRCode.toCanvas(canvas, email, function (error) {
-        if (error) console.error(error)
-        console.log('success!');
-    })
-
-    var passcode = canvas.toDataURL('image/png');
+    var passcode = "https://smart-courier-box.vercel.app/qr?code=" + email;
 
     var params = {
         email: email,
         passcode: passcode,
     }
 
-    Client.send("service_agd4kkq", "template_cs45zyc", params, {
+    Client.send("service_agd4kkq", "template_z6zcllo", params, {
         publicKey: process.env.PUBLICKEY,
         privateKey: process.env.PRIVATEKEY,
     })

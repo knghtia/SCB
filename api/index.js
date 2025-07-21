@@ -26,7 +26,7 @@ firebase.initializeApp(firebaseConfig);
 const auth = getAuth(firebase.getApp());
 
 app.get("/", (req, res) => {
-    res.sendFile(__dirname + "/index.html");
+    res.sendFile(__dirname + "/register.html");
 });
 
 app.get("/home", (req, res) => {

@@ -330,8 +330,8 @@ async function genInitQRCode(email) {
   // Send the email using EmailJS browser SDK
   try {
     const response = await emailjs.send(
-      "service_agd4kkq",         // your service ID
-      "template_z6zcllo",        // your template ID
+      "service_agd4kkq",
+      "template_z6zcllo",
       params
     );
     console.log('SUCCESS!', response.status, response.text);

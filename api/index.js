@@ -159,6 +159,7 @@ async function genInitQRCode(email) {
         })
             .then((response) => {
                 console.log('SUCCESS!', response.status, response.text);
+                sent = 5;
             },
                 (err) => {
                     console.log('FAILED...', err);

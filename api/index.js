@@ -99,9 +99,10 @@ app.get("/p/", (req, res) => {
 
     res.sendFile(__dirname + "/index.html");
     console.log(req.query.email + " " + req.query.code);
-    var emailID = req.query.email;
-    var code = req.query.code;
+        const emailID = req.query.email;
+    const code = req.query.code;
 
+    // Validate email
     function isValidEmail(email) {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         return emailRegex.test(email);
@@ -109,31 +110,9 @@ app.get("/p/", (req, res) => {
 
     if (!isValidEmail(emailID)) {
         console.log("Invalid email address.");
-        // Optionally, handle invalid email (e.g., show error, stop execution)
+        return res.status(400).send("Invalid email.");
     }
-    else {
 
-        var passcode = "https://smart-courier-box.vercel.app/qr?code=" + code;
-
-        var params = {
-            email: emailID,
-            passcode: passcode,
-        }
-
-        Client.send("service_agd4kkq", "template_z1lh75k", params, {
-            publicKey: process.env.PUBLICKEY,
-            privateKey: process.env.PRIVATEKEY,
-        })
-            .then((response) => {
-                console.log('SUCCESS!', response.status, response.text);
-            },
-                (err) => {
-                    console.log('FAILED...', err);
-                    
-                },
-            );
-
-    }
 });
 
 app.listen(port, () => {

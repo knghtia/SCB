@@ -41,6 +41,12 @@ app.get("/profile", (req, res) => {
 
 });
 
+app.get("/qr", (req, res) =>{
+
+    res.sendFile(__dirname + "/qr.html")
+
+})
+
 // Signup endpoint
 app.post("/signup", async (req, res) => {
     const { email, password } = req.body;

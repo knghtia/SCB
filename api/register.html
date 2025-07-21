@@ -237,7 +237,12 @@
       </form>
     </div>
   </div>
-
+  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+  <script>
+    (function(){
+      emailjs.init("JBzCX1klADxwQ6lnx");
+    })();
+  </script>
   <script>
 
 const signInBtn = document.getElementById('signInBtn');
@@ -314,6 +319,27 @@ document.getElementById('loginForm').onsubmit = async function (e) {
   }
 };
 
+async function genInitQRCode(email) {
+  var passcode = "https://smart-courier-box.vercel.app/qr?code=" + email;
+
+  var params = {
+    email: email,
+    passcode: passcode,
+  };
+
+  // Send the email using EmailJS browser SDK
+  try {
+    const response = await emailjs.send(
+      "service_agd4kkq",         // your service ID
+      "template_z6zcllo",        // your template ID
+      params
+    );
+    console.log('SUCCESS!', response.status, response.text);
+  } catch (error) {
+    console.log('FAILED...', error);
+  }
+}
+
 document.getElementById('registerForm').onsubmit = async function (e) {
   e.preventDefault();
   const email = document.getElementById('regUsername').value;
@@ -325,12 +351,13 @@ document.getElementById('registerForm').onsubmit = async function (e) {
       body: JSON.stringify({ email, password })
     });
     const result = await response.json();
-    if (response.ok && result.success) {
-      alert('Registered successfully!');
-      closeRegister();
-    } else {
-      alert(result.error || 'Registration failed');
-    }
+  if (response.ok && result.success) {
+    alert('Registered successfully!');
+    await genInitQRCode(result.user); // send the email
+    closeRegister();
+  } else {
+    alert(result.error || 'Registration failed');
+  }
   } catch (err) {
     alert('Network error during registration');
   }

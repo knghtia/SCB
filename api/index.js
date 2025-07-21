@@ -53,20 +53,9 @@ app.post("/signup", async (req, res) => {
     try {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         console.log("Signed up as " + userCredential.user.email);
-        genInitQRCode(userCredential.user.email);
         res.json({ success: true, user: userCredential.user.email });
     } catch (error) {
         console.error("Error:", error.message);
-        // THIS IS TEMP FIX THIS 
-        try {
-            console.log("Signed up as " + userCredential.user.email);
-            genInitQRCode(userCredential.user.email);
-            res.json({ success: true, user: userCredential.user.email });
-        } catch (error) {
-            console.error("Error 2:", error.message);
-            res.status(400).json({ success: false, error: error.message });
-        }
-        res.status(400).json({ success: false, error: error.message });
     }
 });
 

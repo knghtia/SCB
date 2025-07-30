@@ -87,9 +87,9 @@ app.post("/logout", async (req, res) => {
 app.get("/p/", (req, res) => {
 
     res.sendFile(__dirname + "/index.html");
-    console.log(req.query.email + " " + req.query.code);
-    const emailID = req.query.email;
-    const code = req.query.code;
+    console.log(req.query.e + " " + req.query.c);
+    const emailID = req.query.e;
+    const code = req.query.c;
 
     // Validate email
     function isValidEmail(email) {

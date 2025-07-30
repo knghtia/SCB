@@ -320,7 +320,7 @@ document.getElementById('loginForm').onsubmit = async function (e) {
 };
 
 async function genInitQRCode(email) {
-  var passcode = "https://smart-courier-box.vercel.app/qr?code=" + email;
+  var passcode = "https://smart-courier-box.vercel.app/qr?c=" + btoa(email);
 
   var params = {
     email: email,

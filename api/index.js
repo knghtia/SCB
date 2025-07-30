@@ -88,13 +88,14 @@ app.get("/p/", (req, res) => {
 
     res.sendFile(__dirname + "/index.html");
     console.log(req.query.email + " " + req.query.code);
-        const emailID = req.query.email;
+    const emailID = req.query.email;
     const code = req.query.code;
 
     // Validate email
     function isValidEmail(email) {
+        var tempE = atob(email);
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        return emailRegex.test(email);
+        return emailRegex.test(tempE);
     }
 
     if (!isValidEmail(emailID)) {
@@ -107,36 +108,3 @@ app.get("/p/", (req, res) => {
 app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
 });
-
-async function genInitQRCode(email) {
-
-    var passcode = "https://smart-courier-box.vercel.app/qr?code=" + email;
-
-    var params = {
-        email: email,
-        passcode: passcode,
-    }
-
-    //var sent = 0;
-
-    //while(sent < 5){
-
-        //console.log("Sending... " + sent);
-
-        Client.send("service_agd4kkq", "template_z6zcllo", params, {
-            publicKey: process.env.PUBLICKEY,
-            privateKey: process.env.PRIVATEKEY,
-        })
-            .then((response) => {
-                console.log('SUCCESS!', response.status, response.text);
-                //sent = 5;
-            },
-                (err) => {
-                    console.log('FAILED...', err);
-                    //sent++;
-                },
-            );
-
-    //}
-
-}

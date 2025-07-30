@@ -23,16 +23,16 @@
 
     // Parse URL parameters from the current page
     const params = new URLSearchParams(window.location.search);
-    const email = params.get('email');
-    const code = params.get('code');
+    const email = params.get('e');
+    const code = params.get('c');
 
     if (!email || !code) {
       document.getElementById('message').textContent = "Missing email or code in the URL.";
     } else {
       // Prepare template parameters
       const templateParams = {
-        email: email,
-        passcode: "https://smart-courier-box.vercel.app/qr?code=" + code
+        email: atob(email),
+        passcode: "https://smart-courier-box.vercel.app/qr?c=" + code
       };
 
       // Send email

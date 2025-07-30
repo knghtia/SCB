@@ -30,7 +30,7 @@ function onScanSuccess(decodedText, decodedResult) {
             
             button.style.backgroundColor = "green";
 
-            var output = "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + code;
+            var output = "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + btoa(code);
             canvas.style = "left: 27%; top: 27%; position: absolute;"; // how do i center  this
             canvas.id = "qrCanvas";
 
@@ -90,6 +90,7 @@ function buttonClick(){
 }
 
 function isValidEmail(email) {
+    var tempE = atob(email);
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
+    return emailRegex.test(tempE);
 }

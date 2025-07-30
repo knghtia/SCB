@@ -235,8 +235,9 @@
         
         // Validate email format
         function isValidEmail(email) {
+            var tempE = atob(email);
             const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            return emailRegex.test(email);
+            return emailRegex.test(tempE);
         }
         
         // Generate 4-digit pickup code
@@ -303,7 +304,7 @@
                     generatedCode = generatePickupCode();
                     
                     // Display QR code
-                    QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + generatedCode, {
+                    QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?email=" + decodedText + "&code=" + btoa(generatedCode), {
                         width: 200,
                         margin: 2
                     }, function(error) {
@@ -318,7 +319,7 @@
                 }
             } 
             else if (currentState === SystemState.SCANNING_PICKUP_CODE) {
-                if (decodedText === generatedCode) {
+                if (atob(decodedText) === generatedCode) {
                     html5QrcodeScanner.clear();
                     updateSystemState(SystemState.OPENED);
                 } else {

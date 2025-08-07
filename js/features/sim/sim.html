@@ -218,6 +218,7 @@
         const scannerMessage = document.getElementById('scannerMessage');
         const qrGenerator = document.getElementById('qrGenerator');
         const qrCanvas = document.getElementById('qrCanvas');
+        const MASTER_CODE = "8080"; // temp master key code, will be held in dB?
         
         // Initialize QR Scanner
         function initScanner() {
@@ -319,11 +320,17 @@
                 }
             } 
             else if (currentState === SystemState.SCANNING_PICKUP_CODE) {
-                if (atob(decodedText) === generatedCode) {
-                    html5QrcodeScanner.clear();
-                    updateSystemState(SystemState.OPENED);
-                } else {
-                    scannerMessage.textContent = "Invalid pickup code, please try again";
+                try {
+                    const decoded = atob(decodedText);
+
+                    if (decoded === generatedCode || decoded === MASTER_CODE) {
+                        html5QrcodeScanner.clear();
+                        updateSystemState(SystemState.OPENED);
+                    } else {
+                        scannerMessage.textContent = "Invalid pickup code, please try again";
+                    }
+                } catch {
+                    scannerMessage.textContent = "Malformed QR code, unable to verify.";
                 }
             }
         }

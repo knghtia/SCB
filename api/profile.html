@@ -24,7 +24,10 @@
       margin: 10px 0;
       font-size: 18px;
     }
-    select, input[type="checkbox"] {
+    input, select {
+      padding: 6px;
+      border-radius: 4px;
+      border: none;
       margin-top: 5px;
     }
     .logout-button, .save-button {
@@ -43,10 +46,26 @@
 <body>
   <div class="profile-box">
     <h2>Welcome to your profile</h2>
-    <div class="profile-item"><strong>Name:</strong> <span id="userName">John Doe</span></div>
-    <div class="profile-item"><strong>Email:</strong> <span id="userEmail">Loading...</span></div>
-    <div class="profile-item"><strong>Address:</strong> <span id="userAddress">123 Example St, New York</span></div>
-    <div class="profile-item"><strong>Phone:</strong> <span id="userPhone">+1-234-567-8900</span></div>
+    <div class="profile-item">
+      <label><strong>Name:</strong><br>
+        <input type="text" id="userName" />
+      </label>
+    </div>
+    <div class="profile-item">
+      <label><strong>Email:</strong><br>
+        <span id="userEmail">Loading...</span>
+      </label>
+    </div>
+    <div class="profile-item">
+      <label><strong>Address:</strong><br>
+        <input type="text" id="userAddress" />
+      </label>
+    </div>
+    <div class="profile-item">
+      <label><strong>Phone:</strong><br>
+        <input type="text" id="userPhone" />
+      </label>
+    </div>
 
     <hr style="margin: 30px 0; border-color: white;">
 
@@ -79,10 +98,16 @@
       document.getElementById('userEmail').textContent = user;
     }
 
-    // Load preferences
+    // Load saved data
     const savedPrefs = JSON.parse(localStorage.getItem('userPrefs')) || {};
+    const savedInfo = JSON.parse(localStorage.getItem('userInfo')) || {};
+
     document.getElementById('languageSelect').value = savedPrefs.language || 'en';
     document.getElementById('emailNotif').checked = savedPrefs.emailNotif || false;
+
+    document.getElementById('userName').value = savedInfo.name || 'John Doe';
+    document.getElementById('userAddress').value = savedInfo.address || '123 Example St, New York';
+    document.getElementById('userPhone').value = savedInfo.phone || '+1-234-567-8900';
 
     function savePreferences() {
       const language = document.getElementById('languageSelect').value;
@@ -92,9 +117,16 @@
         language,
         emailNotif
       };
-
       localStorage.setItem('userPrefs', JSON.stringify(prefs));
-      alert('Preferences saved successfully!');
+
+      const info = {
+        name: document.getElementById('userName').value,
+        address: document.getElementById('userAddress').value,
+        phone: document.getElementById('userPhone').value
+      };
+      localStorage.setItem('userInfo', JSON.stringify(info));
+
+      alert('Preferences and profile info saved successfully!');
     }
 
     function logout() {

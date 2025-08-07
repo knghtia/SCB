@@ -178,14 +178,11 @@
   <h1>Smart Courier Box Simulator</h1>
 
   <div class="simulator-container">
-    <!-- 左边：状态图像 -->
     <div class="left-panel">
       <img id="boxImage" src="images/box-closed.png" alt="Box Status" />
     </div>
 
-    <!-- 右边：功能区 -->
     <div class="right-panel" style="flex: 1;">
-      <!-- 扫码区 -->
       <div class="scanner-stage">
         <div class="scanner-container" id="scannerView">
           <p style="font-size: 1.5em;">Click "Start Delivery" to begin</p>
@@ -193,12 +190,10 @@
         <p class="scanner-message" id="scannerMessage">Ready to scan recipient email QR</p>
       </div>
 
-      <!-- 状态提示 -->
       <div class="status-indicator status-waiting" id="statusIndicator">
         System Ready
       </div>
 
-      <!-- QR码展示 -->
       <div class="qr-generator" id="qrGenerator">
         <h3>Generated Pickup QR Code</h3>
         <div class="qr-code-container">
@@ -207,7 +202,6 @@
         <p>Please scan this QR code to open the box</p>
       </div>
 
-      <!-- 控制按钮 -->
       <div class="control-panel">
         <button class="action-btn" id="startBtn">Start Delivery</button>
         <button class="action-btn secondary" id="scanPickupBtn" disabled>Scan Pickup Code</button>
@@ -216,11 +210,9 @@
     </div>
   </div>
 
-  <!-- 音效文件 -->
   <audio id="unlockSound" src="sounds/unlock.mp3" preload="auto"></audio>
   <audio id="lockSound" src="sounds/lock.mp3" preload="auto"></audio>
 
-  <!-- JS库 -->
   <script src="https://unpkg.com/html5-qrcode"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
 

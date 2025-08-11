@@ -27,21 +27,21 @@ firebase.initializeApp(firebaseConfig);
 const auth = getAuth(firebase.getApp());
 
 app.get("/", (req, res) => {
-    res.sendFile(path.join(__dirname, "../register.html"));
+    res.sendFile(path.join(__dirname, "public/register.html"));
 });
 
 app.get("/home", (req, res) => {
-    res.sendFile(path.join(__dirname, "../register.html"));
+    res.sendFile(path.join(__dirname, "public/register.html"));
 
 });
 
 app.get("/profile", (req, res) => {
-    res.sendFile(path.join(__dirname, "../profile.html"));
+    res.sendFile(path.join(__dirname, "public/profile.html"));
 
 });
 
 app.get("/qr", (req, res) =>{
-    res.sendFile(path.join(__dirname, "../qr.html"));
+    res.sendFile(path.join(__dirname, "public/qr.html"));
 
 })
 
@@ -83,7 +83,7 @@ app.post("/logout", async (req, res) => {
 });
 
 app.get("/p/", (req, res) => {
-    res.sendFile(path.join(__dirname, "../index.html"));
+    res.sendFile(path.join(__dirname, "public/index.html"));
     if (!req.query || Object.keys(req.query).length === 0) {
         console.log("No query parameters found in request.");
     } else {

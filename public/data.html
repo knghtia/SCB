@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Data Entry — Users & Parcels</title>
+</head>
+<body>
+  <h2>Login</h2>
+  <form id="loginForm">
+    <input type="email" id="loginEmail" placeholder="Email" required /><br />
+    <input type="password" id="loginPassword" placeholder="Password" required /><br />
+    <button type="submit">Login</button>
+  </form>
+
+  <hr />
+
+  <div id="infoSection" style="display:none;">
+    <h2>Store User & Parcel Info</h2>
+    <form id="userForm">
+      <!-- User Info -->
+      <input type="text" id="name" placeholder="Full Name" required /><br />
+      <input type="text" id="phone" placeholder="Phone Number" required /><br />
+      <input type="text" id="address" placeholder="Address" required /><br />
+      <input type="text" id="scbSerialNumber" placeholder="SCB Serial Number" required /><br />
+      <input type="text" id="baseQrCode" placeholder="Base QR Code" required /><br />
+      <input type="text" id="role" placeholder="Role (e.g., user/admin)" required /><br />
+      <input type="text" id="pinFallback" placeholder="Fallback PIN" required /><br />
+      <input type="text" id="publicKey" placeholder="Public Key" required /><br />
+
+      <!-- Parcel Info -->
+      <input type="text" id="courierId" placeholder="Courier ID" required /><br />
+      <input type="text" id="status" placeholder="Status" required /><br />
+      <input type="text" id="qrKeyId" placeholder="QR Key ID" required /><br />
+      <input type="text" id="deliveryAddress" placeholder="Delivery Address" required /><br />
+      <input type="datetime-local" id="deliveredAt" placeholder="Delivered At (optional)" /><br />
+      <input type="datetime-local" id="retrievedAt" placeholder="Retrieved At (optional)" /><br />
+
+      <button type="submit">Save Info</button>
+    </form>
+
+    <button id="logoutBtn">Logout</button>
+  </div>
+
+  <!-- Firebase SDKs (compat) -->
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
+
+  <!-- Your page logic -->
+  <script src="data.js"></script>
+</body>
+</html>

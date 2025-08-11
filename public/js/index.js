@@ -1,5 +1,6 @@
 const express = require('express');
 const app = express();
+const path = require('path');
 const Client = require('@emailjs/nodejs');
 require('dotenv').config();
 const { createCanvas, loadImage } = require('canvas');
@@ -26,24 +27,21 @@ firebase.initializeApp(firebaseConfig);
 const auth = getAuth(firebase.getApp());
 
 app.get("/", (req, res) => {
-    res.sendFile(__dirname + "/register.html");
+    res.sendFile(path.join(__dirname, "../register.html"));
 });
 
 app.get("/home", (req, res) => {
-
-    res.sendFile(__dirname + "/register.html");
+    res.sendFile(path.join(__dirname, "../register.html"));
 
 });
 
 app.get("/profile", (req, res) => {
-
-    res.sendFile(__dirname + "/profile.html");
+    res.sendFile(path.join(__dirname, "../profile.html"));
 
 });
 
 app.get("/qr", (req, res) =>{
-
-    res.sendFile(__dirname + "/qr.html")
+    res.sendFile(path.join(__dirname, "../qr.html"));
 
 })
 
@@ -85,22 +83,25 @@ app.post("/logout", async (req, res) => {
 });
 
 app.get("/p/", (req, res) => {
+    res.sendFile(path.join(__dirname, "../index.html"));
+    if (!req.query || Object.keys(req.query).length === 0) {
+        console.log("No query parameters found in request.");
+    } else {
+        console.log(req.query.e + " " + req.query.c);
+        const emailID = req.query.e;
+        const code = req.query.c;
 
-    res.sendFile(__dirname + "/index.html");
-    console.log(req.query.e + " " + req.query.c);
-    const emailID = req.query.e;
-    const code = req.query.c;
+        // Validate email
+        function isValidEmail(email) {
+            var tempE = atob(email);
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            return emailRegex.test(tempE);
+        }
 
-    // Validate email
-    function isValidEmail(email) {
-        var tempE = atob(email);
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        return emailRegex.test(tempE);
-    }
-
-    if (!isValidEmail(emailID)) {
-        console.log("Invalid email address.");
-        return res.status(400).send("Invalid email.");
+        if (!isValidEmail(emailID)) {
+            console.log("Invalid email address.");
+            return res.status(400).send("Invalid email.");
+        }
     }
 
 });

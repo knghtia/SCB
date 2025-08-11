@@ -93,7 +93,7 @@
     const user = localStorage.getItem('authToken');
     if (!user) {
       alert("Please login first.");
-      window.location.href = "index.html";
+      window.location.href = "home";
     } else {
       document.getElementById('userEmail').textContent = user;
     }
@@ -131,7 +131,7 @@
 
     function logout() {
       localStorage.removeItem('authToken');
-      window.location.href = "index.html";
+      window.location.href = "home";
     }
   </script>
 </body>

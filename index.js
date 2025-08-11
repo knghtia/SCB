@@ -6,7 +6,7 @@ require('dotenv').config();
 const { createCanvas, loadImage } = require('canvas');
 const QRCode = require('qrcode');
 const firebase = require('firebase/app');
-const { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } = require('firebase/auth');
+const { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } = require('firebase/auth');
 require('firebase/auth');
 
 const port = process.env.PORT || 8080;
@@ -27,21 +27,24 @@ firebase.initializeApp(firebaseConfig);
 const auth = getAuth(firebase.getApp());
 
 app.get("/", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/register.html"));
+    res.sendFile(__dirname + "/register.html");
 });
 
 app.get("/home", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/register.html"));
+
+    res.sendFile(__dirname + "/register.html");
 
 });
 
 app.get("/profile", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/profile.html"));
+
+    res.sendFile(__dirname + "/profile.html");
 
 });
 
 app.get("/qr", (req, res) =>{
-    res.sendFile(path.join(__dirname, "public/qr.html"));
+
+    res.sendFile(__dirname + "/qr.html")
 
 })
 
@@ -83,25 +86,22 @@ app.post("/logout", async (req, res) => {
 });
 
 app.get("/p/", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/index.html"));
-    if (!req.query || Object.keys(req.query).length === 0) {
-        console.log("No query parameters found in request.");
-    } else {
-        console.log(req.query.e + " " + req.query.c);
-        const emailID = req.query.e;
-        const code = req.query.c;
 
-        // Validate email
-        function isValidEmail(email) {
-            var tempE = atob(email);
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            return emailRegex.test(tempE);
-        }
+    res.sendFile(__dirname + "/index.html");
+    console.log(req.query.e + " " + req.query.c);
+    const emailID = req.query.e;
+    const code = req.query.c;
 
-        if (!isValidEmail(emailID)) {
-            console.log("Invalid email address.");
-            return res.status(400).send("Invalid email.");
-        }
+    // Validate email
+    function isValidEmail(email) {
+        var tempE = atob(email);
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        return emailRegex.test(tempE);
+    }
+
+    if (!isValidEmail(emailID)) {
+        console.log("Invalid email address.");
+        return res.status(400).send("Invalid email.");
     }
 
 });

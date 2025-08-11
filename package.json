@@ -4,10 +4,10 @@
   "description": "The **Smart Courier Box (SCB)** is a secure, semi-automated delivery system designed to prevent parcel theft and misplacement. It enables safe and convenient package deliveries that users can access at their convenience via a web interface.",
   "main": "public/js/app.js",
   "scripts": {
-    "devStart": "nodemon ./public/js/app.js",
-    "serverStart": "nodemon ./api/api.js",
-    "build": "node ./api/api.js",
-    "start": "node ./api/api.js"
+    "devStart": "nodemon ./public/js/index.js",
+    "serverStart": "nodemon ./api/index.js",
+    "build": "node ./api/index.js",
+    "start": "node ./api/index.js"
   },
   "keywords": [],
   "author": "",

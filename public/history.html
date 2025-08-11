@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>History Page</title>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 24px; background: #f7f9fc; }
+    .nav { display:flex; gap:12px; margin-bottom: 16px; }
+    button {
+      padding: 8px 12px; border: none; border-radius: 8px;
+      cursor: pointer; font-weight: bold; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1);
+    }
+    .addbar { display:flex; gap:8px; margin-top: 8px; }
+    input[type="text"] { flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; }
+    table { border-collapse: collapse; width: 100%; margin-top: 16px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+    th, td { border: 1px solid #eee; padding: 10px; text-align: left; }
+    th { background-color: #fafafa; }
+    .empty { padding: 16px; color: #666; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <button onclick="window.location.href='profile.html'">Back to Profile</button>
+    <button onclick="window.history.back()">Back</button>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <h2>User History</h2>
+  <div class="addbar">
+    <input id="actionInput" type="text" placeholder="e.g., Updated profile / Booked appointment" />
+    <button onclick="addHistory()">+ Add</button>
+  </div>
+
+  <table id="historyTable">
+    <thead>
+      <tr><th>Date</th><th>Action</th></tr>
+    </thead>
+    <tbody><tr><td class="empty" colspan="2">Loading...</td></tr></tbody>
+  </table>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBjmTNOKz_kQccDF1Dq4_KAMBgvgL5cWIU",
+      authDomain: "rndtest-ec9b6.firebaseapp.com",
+      projectId: "rndtest-ec9b6",
+      storageBucket: "rndtest-ec9b6.firebasestorage.app",
+      messagingSenderId: "859742396808",
+      appId: "1:859742396808:web:f98e04a9e9ca2fe66bda3d"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // Uncomment to use local emulator
+    // firebase.auth().useEmulator('http://localhost:9099/');
+    // firebase.firestore().useEmulator('localhost', 8080);
+
+    let currentUid = null;
+
+    auth.onAuthStateChanged(async (user) => {
+      if (!user) {
+        window.location.href = 'data.html';
+        return;
+      }
+      currentUid = user.uid;
+      await loadHistory();
+    });
+
+    async function loadHistory() {
+      const tbody = document.querySelector('#historyTable tbody');
+      tbody.innerHTML = '<tr><td class="empty" colspan="2">Loading...</td></tr>';
+
+      try {
+        const snap = await db.collection('users').doc(currentUid)
+          .collection('history')
+          .orderBy('date', 'desc')
+          .get();
+
+        if (snap.empty) {
+          tbody.innerHTML = '<tr><td class="empty" colspan="2">No history yet.</td></tr>';
+          return;
+        }
+
+        const rows = [];
+        snap.forEach(doc => {
+          const d = doc.data();
+          const time = d.date?.toDate ? d.date.toDate() : (d.date || new Date());
+          const dateStr = new Date(time).toLocaleString();
+          rows.push(`<tr><td>${dateStr}</td><td>${d.action || ''}</td></tr>`);
+        });
+        tbody.innerHTML = rows.join('');
+      } catch (e) {
+        console.error(e);
+        tbody.innerHTML = `<tr><td class="empty" colspan="2">Failed to load: ${e.message}</td></tr>`;
+      }
+    }
+
+    async function addHistory() {
+      if (!currentUid) return;
+      const action = document.getElementById('actionInput').value.trim();
+      if (!action) return alert('Please enter an action');
+
+      try {
+        await db.collection('users').doc(currentUid)
+          .collection('history')
+          .add({
+            action,
+            date: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        document.getElementById('actionInput').value = '';
+        await loadHistory();
+      } catch (e) {
+        console.error(e);
+        alert('Failed to add: ' + e.message);
+      }
+    }
+
+    function logout() {
+      auth.signOut().then(() => window.location.href = 'data.html');
+    }
+  </script>
+</body>
+</html>

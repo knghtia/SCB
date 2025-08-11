@@ -15,123 +15,149 @@
       background: rgba(255,255,255,0.15);
       padding: 30px;
       border-radius: 10px;
-      max-width: 600px;
+      max-width: 640px;
       margin: auto;
       box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-      text-align: center;
     }
-    .profile-item {
-      margin: 10px 0;
-      font-size: 18px;
-    }
+    .profile-item { margin: 14px 0; font-size: 16px; }
     input, select {
-      padding: 6px;
-      border-radius: 4px;
-      border: none;
-      margin-top: 5px;
+      width: 100%; padding: 10px; border-radius: 8px;
+      border: none; outline: none; margin-top: 6px;
     }
-    .logout-button, .save-button {
-      background-color: white;
-      color: #007bff;
-      font-weight: bold;
-      padding: 10px 20px;
-      border-radius: 6px;
-      border: none;
-      cursor: pointer;
-      margin-top: 20px;
-      margin-right: 10px;
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .btns { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 12px; }
+    button {
+      padding: 10px 14px; border: none; border-radius: 8px;
+      cursor: pointer; font-weight: bold;
     }
+    .save-button { background: #ffffff; color: #007bff; }
+    .logout-button { background: #ffcccc; color: #7a001f; }
+    .secondary { background: rgba(255,255,255,0.85); color: #333; }
+    .hint { font-size: 13px; opacity: .9; margin-top: 8px; }
   </style>
 </head>
 <body>
   <div class="profile-box">
-    <h2>Welcome to your profile</h2>
+    <h2>Profile</h2>
+
     <div class="profile-item">
-      <label><strong>Name:</strong><br>
-        <input type="text" id="userName" />
-      </label>
-    </div>
-    <div class="profile-item">
-      <label><strong>Email:</strong><br>
-        <span id="userEmail">Loading...</span>
-      </label>
-    </div>
-    <div class="profile-item">
-      <label><strong>Address:</strong><br>
-        <input type="text" id="userAddress" />
-      </label>
-    </div>
-    <div class="profile-item">
-      <label><strong>Phone:</strong><br>
-        <input type="text" id="userPhone" />
-      </label>
+      <label for="userName">Name</label>
+      <input id="userName" type="text" placeholder="Your name" />
     </div>
 
-    <hr style="margin: 30px 0; border-color: white;">
-
-    <h3>Preferences</h3>
-    <div class="profile-item">
-      <label for="languageSelect"><strong>Preferred Language:</strong></label><br>
-      <select id="languageSelect">
-        <option value="en">English</option>
-        <option value="zh">Chinese</option>
-        <option value="Maori">Maori</option>
-      </select>
-    </div>
-    <div class="profile-item">
-      <label>
-        <input type="checkbox" id="emailNotif" />
-        Receive Email Notifications
-      </label>
+    <div class="row">
+      <div class="profile-item">
+        <label for="userAddress">Address</label>
+        <input id="userAddress" type="text" placeholder="Shipping / Home address" />
+      </div>
+      <div class="profile-item">
+        <label for="userPhone">Phone</label>
+        <input id="userPhone" type="text" placeholder="Phone number" />
+      </div>
     </div>
 
-    <button class="save-button" onclick="savePreferences()">Save Preferences</button>
-    <button class="logout-button" onclick="logout()">Logout</button>
+    <div class="row">
+      <div class="profile-item">
+        <label for="themeSelect">Theme</label>
+        <select id="themeSelect">
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+      <div class="profile-item">
+        <label for="notifSelect">Notifications</label>
+        <select id="notifSelect">
+          <option value="enabled">Enabled</option>
+          <option value="disabled">Disabled</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="btns">
+      <button class="save-button" onclick="save()">Save</button>
+      <button class="secondary" onclick="window.location.href='history.html'">View History</button>
+      <button class="secondary" onclick="window.history.back()">Back</button>
+      <button class="logout-button" onclick="logout()">Logout</button>
+    </div>
+    <div class="hint">
+      Signed-in user data loads automatically. Save writes to Firestore: <code>users/{uid}</code>.
+    </div>
   </div>
 
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
+
   <script>
-    const user = localStorage.getItem('authToken');
-    if (!user) {
-      alert("Please login first.");
-      window.location.href = "home";
-    } else {
-      document.getElementById('userEmail').textContent = user;
+    const firebaseConfig = {
+      apiKey: "AIzaSyBjmTNOKz_kQccDF1Dq4_KAMBgvgL5cWIU",
+      authDomain: "rndtest-ec9b6.firebaseapp.com",
+      projectId: "rndtest-ec9b6",
+      storageBucket: "rndtest-ec9b6.firebasestorage.app",
+      messagingSenderId: "859742396808",
+      appId: "1:859742396808:web:f98e04a9e9ca2fe66bda3d"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    // Uncomment to use local emulator
+    // firebase.auth().useEmulator('http://localhost:9099/');
+    // firebase.firestore().useEmulator('localhost', 8080);
+
+    auth.onAuthStateChanged(async (user) => {
+      if (!user) {
+        window.location.href = "data.html";
+        return;
+      }
+      await loadProfileFromDB(user.uid);
+    });
+
+    async function loadProfileFromDB(uid) {
+      try {
+        const snap = await db.collection('users').doc(uid).get();
+        if (snap.exists) {
+          const data = snap.data();
+          if (data.name)    userName.value = data.name;
+          if (data.address) userAddress.value = data.address;
+          if (data.phone)   userPhone.value = data.phone;
+          if (data.theme)   themeSelect.value = data.theme;
+          if (data.notifications !== undefined) {
+            notifSelect.value = data.notifications ? 'enabled' : 'disabled';
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load profile:', e);
+        alert('Failed to load profile: ' + e.message);
+      }
     }
 
-    // Load saved data
-    const savedPrefs = JSON.parse(localStorage.getItem('userPrefs')) || {};
-    const savedInfo = JSON.parse(localStorage.getItem('userInfo')) || {};
-
-    document.getElementById('languageSelect').value = savedPrefs.language || 'en';
-    document.getElementById('emailNotif').checked = savedPrefs.emailNotif || false;
-
-    document.getElementById('userName').value = savedInfo.name || 'John Doe';
-    document.getElementById('userAddress').value = savedInfo.address || '123 Example St, New York';
-    document.getElementById('userPhone').value = savedInfo.phone || '+1-234-567-8900';
-
-    function savePreferences() {
-      const language = document.getElementById('languageSelect').value;
-      const emailNotif = document.getElementById('emailNotif').checked;
-
-      const prefs = {
-        language,
-        emailNotif
-      };
-      localStorage.setItem('userPrefs', JSON.stringify(prefs));
+    async function save() {
+      const user = auth.currentUser;
+      if (!user) return alert('Please log in first.');
 
       const info = {
-        name: document.getElementById('userName').value,
-        address: document.getElementById('userAddress').value,
-        phone: document.getElementById('userPhone').value
+        name:    userName.value.trim(),
+        address: userAddress.value.trim(),
+        phone:   userPhone.value.trim(),
+        theme:   themeSelect.value,
+        notifications: notifSelect.value === 'enabled',
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
-      localStorage.setItem('userInfo', JSON.stringify(info));
 
-      alert('Preferences and profile info saved successfully!');
+      try {
+        await db.collection('users').doc(user.uid).set(info, { merge: true });
+        alert('Profile saved successfully.');
+      } catch (e) {
+        console.error('Save failed:', e);
+        alert('Save failed: ' + e.message);
+      }
     }
 
     function logout() {
-      localStorage.removeItem('authToken');
-      window.location.href = "home";
+      auth.signOut().then(() => window.location.href = "data.html");
     }
   </script>
 </body>

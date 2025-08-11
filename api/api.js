@@ -1,5 +1,7 @@
 const express = require('express');
 const app = express();
+const cors = require('cors');
+app.use(cors());
 const Client = require('@emailjs/nodejs');
 require('dotenv').config();
 const { createCanvas, loadImage } = require('canvas');
@@ -25,27 +27,18 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 const auth = getAuth(firebase.getApp());
 
-app.get("/", (req, res) => {
-    res.sendFile(__dirname + "/register.html");
+// Login endpoint
+app.post("/login", async (req, res) => {
+    const { email, password } = req.body;
+    try {
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        console.log("Logged in as " + userCredential.user.email);
+        res.json({ success: true, user: userCredential.user.email });
+    } catch (error) {
+        console.error("Error:", error.message);
+        res.status(400).json({ success: false, error: error.message });
+    }
 });
-
-app.get("/home", (req, res) => {
-
-    res.sendFile(__dirname + "/register.html");
-
-});
-
-app.get("/profile", (req, res) => {
-
-    res.sendFile(__dirname + "/profile.html");
-
-});
-
-app.get("/qr", (req, res) =>{
-
-    res.sendFile(__dirname + "/qr.html")
-
-})
 
 // Signup endpoint
 app.post("/signup", async (req, res) => {
@@ -53,18 +46,6 @@ app.post("/signup", async (req, res) => {
     try {
         const userCredential = await createUserWithEmailAndPassword(auth, email, password);
         console.log("Signed up as " + userCredential.user.email);
-        res.json({ success: true, user: userCredential.user.email });
-    } catch (error) {
-        console.error("Error:", error.message);
-    }
-});
-
-// Login endpoint
-app.post("/login", async (req, res) => {
-    const { email, password } = req.body;
-    try {
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        console.log("Logged in as " + userCredential.user.email);
         res.json({ success: true, user: userCredential.user.email });
     } catch (error) {
         console.error("Error:", error.message);
@@ -84,25 +65,19 @@ app.post("/logout", async (req, res) => {
     }
 });
 
-app.get("/p/", (req, res) => {
-
-    res.sendFile(__dirname + "/index.html");
-    console.log(req.query.e + " " + req.query.c);
-    const emailID = req.query.e;
-    const code = req.query.c;
-
-    // Validate email
-    function isValidEmail(email) {
-        var tempE = atob(email);
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        return emailRegex.test(tempE);
+// Endpoint to return public EmailJS API key
+app.post("/api/send-qr", (req, res) => {
+    if (req.body && req.body.action === "getPublicKey") {
+        // Only return the public key, never the private key
+        const publicKey = process.env.PUBLICKEY;
+        if (publicKey) {
+            res.json({ publicKey });
+        } else {
+            res.status(500).json({ error: "Public API key not set" });
+        }
+    } else {
+        res.status(400).json({ error: "Invalid request" });
     }
-
-    if (!isValidEmail(emailID)) {
-        console.log("Invalid email address.");
-        return res.status(400).send("Invalid email.");
-    }
-
 });
 
 app.listen(port, () => {

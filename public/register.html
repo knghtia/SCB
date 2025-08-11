@@ -239,9 +239,26 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
   <script>
-    (function(){
-      emailjs.init("JBzCX1klADxwQ6lnx");
-    })();
+    // Fetch public API key from backend (dynamic base)
+    let apiBase;
+    if (window.location.hostname === 'localhost') {
+      apiBase = 'http://localhost:8080';
+    } else {
+      apiBase = window.location.origin;
+    }
+    fetch(apiBase + '/api/send-qr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'getPublicKey' }) })
+      .then(res => {
+        if (!res.ok) throw new Error('Network response was not ok');
+        return res.json();
+      })
+      .then(data => {
+        if (data && data.publicKey) {
+          emailjs.init(data.publicKey);
+        } else {
+          console.error('Failed to get public API key');
+        }
+      })
+      .catch(err => console.error('Error fetching public API key:', err));
   </script>
   <script>
 
@@ -298,7 +315,14 @@ document.getElementById('loginForm').onsubmit = async function (e) {
   const email = document.getElementById('username').value;
   const password = document.getElementById('password').value;
   try {
-    const response = await fetch('/login', {
+    // Dynamically build API endpoint for login
+    let apiBase;
+    if (window.location.hostname === 'localhost') {
+      apiBase = 'http://localhost:8080';
+    } else {
+      apiBase = window.location.origin;
+    }
+    const response = await fetch(apiBase + '/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
@@ -345,21 +369,30 @@ document.getElementById('registerForm').onsubmit = async function (e) {
   const email = document.getElementById('regUsername').value;
   const password = document.getElementById('regPassword').value;
   try {
-    const response = await fetch('/signup', {
+    // Dynamically build API endpoint for signup
+    let apiBase;
+    if (window.location.hostname === 'localhost') {
+      apiBase = 'http://localhost:8080';
+    } else {
+      apiBase = window.location.origin;
+    }
+    const response = await fetch(apiBase + '/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
     const result = await response.json();
-  if (response.ok && result.success) {
-    alert('Registered successfully!');
-    await genInitQRCode(result.user); // send the email
-    closeRegister();
-  } else {
-    alert(result.error || 'Registration failed');
-  }
+    if (response.ok && result.success) {
+      alert('Registered successfully!');
+      await genInitQRCode(result.user); // send the email
+      closeRegister();
+    } else {
+      // Show Firebase error message in alert
+      alert(result.error || 'Registration failed');
+    }
   } catch (err) {
-    alert('Network error during registration');
+    // Show network or unexpected error in alert
+    alert(err.message || 'Network error during registration');
   }
 };
 

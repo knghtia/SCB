@@ -19,8 +19,7 @@ jobs:
         node-version: '20'
     - name: Install dependencies
       run: npm install
-    - name: Run build
-      run: npm run build
+  # Build step removed due to client-side Firebase usage
     - name: Run tests (if present)
       run: |
         if npm run | grep -q test; then

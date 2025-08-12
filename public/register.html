@@ -239,8 +239,19 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
   <script>
-    (function(){
-      emailjs.init("JBzCX1klADxwQ6lnx");
+    (async function(e){
+      try{
+        var res = await fetch("/api/email-key", { method: 'POST' })
+        if (!res.ok) {
+          throw new Error(`Response status: ${res.status}`);
+        }
+
+        const result = await res.json();
+        emailjs.init(result);
+      }
+      catch (error){
+        console.log(error);
+      }
     })();
   </script>
   <script>

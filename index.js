@@ -52,6 +52,10 @@ app.get("/qr", (req, res) =>{
 
 })
 
+app.post("/api/email-key", (req, res) =>{
+    res.json({key: process.env.PUBLICKEY});
+});
+
 // Signup endpoint
 app.post("/signup", async (req, res) => {
     const { email, password } = req.body;

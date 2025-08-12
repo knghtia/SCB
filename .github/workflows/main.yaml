@@ -1,0 +1,43 @@
+name: Node.js CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+
+    - name: Install dependencies
+      run: npm install
+
+    - name: Run build
+      run: npm run build
+
+    - name: Run tests (if present)
+      run: |
+        if npm run | grep -q test; then
+          npm test
+        else
+          echo "No test script defined."
+        fi
+
+    - name: Run lint (if present)
+      run: |
+        if npm run | grep -q lint; then
+          npm run lint
+        else
+          echo "No lint script defined."
+        fi

@@ -225,6 +225,9 @@
       OPENED: 'opened'
     };
 
+    const areaID = "sim";
+    const serID = 1;
+
     let currentState = SystemState.READY;
     let generatedCode = null;
     let html5QrcodeScanner = null;
@@ -324,7 +327,7 @@
       if (currentState === SystemState.SCANNING_EMAIL) {
         if (isValidEmail(decodedText)) {
           generatedCode = generatePickupCode();
-          QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?e=" + decodedText + "&c=" + btoa(generatedCode), {
+          QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?e=" + decodedText + "&c=" + btoa(generatedCode) + "&a" + btoa(areaID) + "&s" + btoa(serID), {
             width: 200,
             margin: 2
           }, function (error) {

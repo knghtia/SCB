@@ -12,13 +12,6 @@ require('firebase/auth');
 const port = process.env.PORT || 8080;
 
 app.use(express.json());
-// Serve static files from the public directory
-app.use(express.static(path.join(__dirname, 'public')));
-
-// Default route for homepage
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
 
 const firebaseConfig = {
     apiKey: process.env.API_KEY,
@@ -49,6 +42,11 @@ app.get("/profile", (req, res) => {
 
 app.get("/qr", (req, res) =>{
     res.sendFile(path.join(__dirname, "public/qr.html"));
+
+})
+
+app.get("/data", (req, res) =>{
+    res.sendFile(path.join(__dirname, "public/data.html"));
 
 })
 

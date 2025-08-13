@@ -15,7 +15,7 @@
 
   <!-- Load EmailJS browser SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
-
+  
   <script>
     (async function(e){
       try{
@@ -26,13 +26,21 @@
 
         const result = await res.json();
         emailjs.init(result.key);
+
+        sendEmail();
+
       }
       catch (error){
         console.log(error);
       }
     })();
+  </script>
 
-    // Parse URL parameters from the current page
+  <script>
+    
+    function sendEmail(){
+
+      // Parse URL parameters from the current page
     const params = new URLSearchParams(window.location.search);
     const email = params.get('e');
     const code = params.get('c');
@@ -56,6 +64,9 @@
           document.getElementById('message').textContent = "Failed to send email. Please try again.";
         });
     }
+
+    }
+    
   </script>
 </body>
 </html>

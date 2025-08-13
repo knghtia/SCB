@@ -96,7 +96,7 @@ app.get("/p/", (req, res) => {
     if (!req.query || Object.keys(req.query).length === 0) {
         console.log("No query parameters found in request.");
     } else {
-        console.log(req.query.e + " " + req.query.c);
+        
         const emailID = req.query.e;
         const code = req.query.c;
 

@@ -247,7 +247,7 @@
         }
 
         const result = await res.json();
-        emailjs.init(result);
+        emailjs.init(result.key);
       }
       catch (error){
         console.log(error);

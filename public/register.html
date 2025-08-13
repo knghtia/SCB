@@ -317,6 +317,12 @@ document.getElementById('loginForm').onsubmit = async function (e) {
     const result = await response.json();
     if (response.ok && result.success) {
       localStorage.setItem('authToken', result.user);
+      // Store UID for API usage (prefer result.uid if available)
+      if (result.uid) {
+        localStorage.setItem('uid', result.uid);
+      } else {
+        localStorage.setItem('uid', result.user); // fallback to email
+      }
       isLoggedIn = true;
       closeModal();
       updateUI(true, result.user);
@@ -362,13 +368,19 @@ document.getElementById('registerForm').onsubmit = async function (e) {
       body: JSON.stringify({ email, password })
     });
     const result = await response.json();
-  if (response.ok && result.success) {
-    alert('Registered successfully!');
-    await genInitQRCode(result.user); // send the email
-    closeRegister();
-  } else {
-    alert(result.error || 'Registration failed');
-  }
+    if (response.ok && result.success) {
+      alert('Registered successfully!');
+      // Store UID for API usage (prefer result.uid if available)
+      if (result.uid) {
+        localStorage.setItem('uid', result.uid);
+      } else {
+        localStorage.setItem('uid', result.user); // fallback to email
+      }
+      await genInitQRCode(result.user); // send the email
+      closeRegister();
+    } else {
+      alert(result.error || 'Registration failed');
+    }
   } catch (err) {
     alert('Network error during registration');
   }

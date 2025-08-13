@@ -75,7 +75,7 @@
 
     <div class="btns">
       <button class="save-button" onclick="save()">Save</button>
-      <button class="secondary" onclick="window.location.href='history.html'">View History</button>
+      <button class="secondary" onclick="window.location.href='/history'">View History</button>
       <button class="secondary" onclick="window.history.back()">Back</button>
       <button class="logout-button" onclick="logout()">Logout</button>
     </div>
@@ -84,49 +84,22 @@
     </div>
   </div>
 
-  <!-- Firebase SDKs -->
-  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore-compat.js"></script>
-
   <script>
-    const firebaseConfig = {
-      apiKey: "AIzaSyBjmTNOKz_kQccDF1Dq4_KAMBgvgL5cWIU",
-      authDomain: "rndtest-ec9b6.firebaseapp.com",
-      projectId: "rndtest-ec9b6",
-      storageBucket: "rndtest-ec9b6.firebasestorage.app",
-      messagingSenderId: "859742396808",
-      appId: "1:859742396808:web:f98e04a9e9ca2fe66bda3d"
-    };
+    // --- Replace Firebase logic with fetch API calls ---
+  // Use user email from localStorage for API requests
+  const userEmail = localStorage.getItem('uid') || 'demo-email';
 
-    firebase.initializeApp(firebaseConfig);
-    const auth = firebase.auth();
-    const db = firebase.firestore();
-
-    // Uncomment to use local emulator
-    // firebase.auth().useEmulator('http://localhost:9099/');
-    // firebase.firestore().useEmulator('localhost', 8080);
-
-    auth.onAuthStateChanged(async (user) => {
-      if (!user) {
-        window.location.href = "data.html";
-        return;
-      }
-      await loadProfileFromDB(user.uid);
-    });
-
-    async function loadProfileFromDB(uid) {
+    async function loadProfileFromServer() {
       try {
-        const snap = await db.collection('users').doc(uid).get();
-        if (snap.exists) {
-          const data = snap.data();
-          if (data.name)    userName.value = data.name;
-          if (data.address) userAddress.value = data.address;
-          if (data.phone)   userPhone.value = data.phone;
-          if (data.theme)   themeSelect.value = data.theme;
-          if (data.notifications !== undefined) {
-            notifSelect.value = data.notifications ? 'enabled' : 'disabled';
-          }
+        const res = await fetch(`/api/profile/${encodeURIComponent(userEmail)}`);
+        if (!res.ok) throw new Error('Failed to fetch profile');
+        const data = await res.json();
+        if (data.name)    userName.value = data.name;
+        if (data.address) userAddress.value = data.address;
+        if (data.phone)   userPhone.value = data.phone;
+        if (data.theme)   themeSelect.value = data.theme;
+        if (typeof data.notifications !== 'undefined') {
+          notifSelect.value = data.notifications ? 'enabled' : 'disabled';
         }
       } catch (e) {
         console.error('Failed to load profile:', e);
@@ -135,20 +108,20 @@
     }
 
     async function save() {
-      const user = auth.currentUser;
-      if (!user) return alert('Please log in first.');
-
       const info = {
         name:    userName.value.trim(),
         address: userAddress.value.trim(),
         phone:   userPhone.value.trim(),
         theme:   themeSelect.value,
-        notifications: notifSelect.value === 'enabled',
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        notifications: notifSelect.value === 'enabled'
       };
-
       try {
-        await db.collection('users').doc(user.uid).set(info, { merge: true });
+        const res = await fetch(`/api/profile/${encodeURIComponent(userEmail)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(info)
+        });
+        if (!res.ok) throw new Error('Save failed');
         alert('Profile saved successfully.');
       } catch (e) {
         console.error('Save failed:', e);
@@ -157,8 +130,13 @@
     }
 
     function logout() {
-      auth.signOut().then(() => window.location.href = "data.html");
+      // Optionally clear session/cookie/localStorage and redirect
+      localStorage.removeItem('uid');
+      window.location.href = '/home';
     }
+
+    // On page load, fetch profile data
+    window.addEventListener('DOMContentLoaded', loadProfileFromServer);
   </script>
 </body>
 </html>

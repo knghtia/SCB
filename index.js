@@ -1,3 +1,5 @@
+// --- API endpoints for profile and history ---
+const { getFirestore, doc, getDoc, setDoc, collection, addDoc, getDocs, query, orderBy, serverTimestamp } = require('firebase/firestore');
 const express = require('express');
 const app = express();
 const path = require('path');
@@ -25,6 +27,7 @@ const firebaseConfig = {
 
 firebase.initializeApp(firebaseConfig);
 const auth = getAuth(firebase.getApp());
+const db = getFirestore(firebase.getApp());
 
 app.get("/", (req, res) => {
     res.sendFile(path.join(__dirname, "public/register.html"));
@@ -50,8 +53,125 @@ app.get("/data", (req, res) =>{
 
 })
 
+app.get("/history", (req, res) =>{
+    res.sendFile(path.join(__dirname, "public/history.html"));
+
+})
+
 app.post("/api/email-key", (req, res) =>{
     res.json({key: process.env.PUBLICKEY});
+});
+
+
+// Get user profile
+// Get user profile by email, then use UID for all DB calls
+const { where } = require('firebase/firestore');
+app.get('/api/profile/:email', async (req, res) => {
+    try {
+        const usersRef = collection(db, 'users');
+        const q = query(usersRef, where('email', '==', req.params.email));
+        const snap = await getDocs(q);
+        if (snap.empty) return res.json({});
+        const userDoc = snap.docs[0];
+        const uid = userDoc.id;
+        const profile = userDoc.data();
+        profile.uid = uid;
+        res.json(profile);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Update user profile by email (find UID first)
+app.post('/api/profile/:email', async (req, res) => {
+    try {
+        const usersRef = collection(db, 'users');
+        const q = query(usersRef, where('email', '==', req.params.email));
+        const snap = await getDocs(q);
+        if (snap.empty) return res.status(404).json({ error: 'User not found' });
+        const uid = snap.docs[0].id;
+        await setDoc(doc(db, 'users', uid), {
+            ...req.body,
+            updatedAt: serverTimestamp()
+        }, { merge: true });
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Get user history by email (find UID first, use 'parcels' collection)
+app.get('/api/history/:email', async (req, res) => {
+    try {
+        const usersRef = collection(db, 'users');
+        const q = query(usersRef, where('email', '==', req.params.email));
+        const snap = await getDocs(q);
+        if (snap.empty) return res.json([]);
+        const uid = snap.docs[0].id;
+        const parcelsQ = query(collection(db, 'parcels'), where('recipientId', '==', uid));
+        const parcelsSnap = await getDocs(parcelsQ);
+        const data = parcelsSnap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        res.json(data);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Add history entry by email (find UID first, add to 'parcels' collection)
+app.post('/api/history/:email', async (req, res) => {
+    try {
+        const usersRef = collection(db, 'users');
+        const q = query(usersRef, where('email', '==', req.params.email));
+        const snap = await getDocs(q);
+        if (snap.empty) return res.status(404).json({ error: 'User not found' });
+        const uid = snap.docs[0].id;
+        await addDoc(collection(db, 'parcels'), {
+            ...req.body,
+            recipientId: uid,
+            date: serverTimestamp()
+        });
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Update user profile
+app.post('/api/profile/:uid', async (req, res) => {
+    try {
+        await setDoc(doc(db, 'users', req.params.uid), {
+            ...req.body,
+            updatedAt: serverTimestamp()
+        }, { merge: true });
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Get user history
+app.get('/api/history/:uid', async (req, res) => {
+    try {
+        const q = query(collection(db, 'users', req.params.uid, 'history'), orderBy('date', 'desc'));
+        const snap = await getDocs(q);
+        const data = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        res.json(data);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Add history entry
+app.post('/api/history/:uid', async (req, res) => {
+    try {
+        await addDoc(collection(db, 'users', req.params.uid, 'history'), {
+            action: req.body.action,
+            date: serverTimestamp()
+        });
+        res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
 });
 
 // Signup endpoint

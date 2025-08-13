@@ -45,6 +45,11 @@
     const email = params.get('e');
     const code = params.get('c');
 
+    const areaID = params.get('a'); // <
+    const serID = params.get('s'); // < DO SOMETHING WITH THESE
+
+    console.log(serID + " " + areaID);
+
     if (!email || !code) {
       document.getElementById('message').textContent = "Missing email or code in the URL.";
     } else {

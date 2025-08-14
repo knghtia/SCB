@@ -2,6 +2,14 @@
 
 The Smart Courier Box (SCB) is a secure, semi-automated delivery system that helps prevent parcel theft and misplacement, with a modern web experience for users and couriers.
 
+## Table of Contents
+
+- [Features](#features)
+- [Monorepo layout](#monorepo-layout)
+- [How to run (monorepo helpers)](#how-to-run-monorepo-helpers)
+- [Quick links](#quick-links)
+- [Team](#team)
+
 ## Features
 
 - 📦 Secure and contactless parcel delivery
@@ -40,6 +48,13 @@ Start/Preview
 web-frontend: npm run web-frontend:start
 web-backend: npm run web-backend:start
 simulator preview: npm run simulator:preview
+
+## Quick links
+
+- Web Frontend (Next.js): apps/web-frontend/README.md
+- Web Backend (Next.js API): apps/web-backend/README.md
+- Simulator (Vite): apps/simulator/README.md
+- Mobile (Expo): apps/mobile/README.md
 
 ## Team
 

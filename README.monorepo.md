@@ -12,3 +12,20 @@ Notes:
 - Each app deploys separately (Vercel for web-frontend, web-backend, simulator; Expo for mobile).
 - The legacy root server has been removed; use Next.js API routes in `apps/web-backend`.
 - Prefer Firebase Web SDK in clients and verify ID tokens on backend.
+
+## How to run (monorepo helpers)
+
+Dev
+web-frontend: npm run web-frontend:dev
+web-backend: npm run web-backend:dev
+simulator: npm run simulator:dev
+
+Build
+web-frontend: npm run web-frontend:build
+web-backend: npm run web-backend:build
+simulator: npm run simulator:build
+
+Start/Preview
+web-frontend: npm run web-frontend:start
+web-backend: npm run web-backend:start
+simulator preview: npm run simulator:preview

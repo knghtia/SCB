@@ -30,3 +30,6 @@ Thumbs.db
 *.bak
 *.orig
 
+# Ignore npm lockfiles
+package-lock.json
+

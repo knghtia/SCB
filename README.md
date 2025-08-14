@@ -1,5 +1,10 @@
 # Smart Courier Box (SCB)
 
+![CI](https://github.com/RileyBax/Smart-Courier-Box/actions/workflows/main.yaml/badge.svg)
+[![Deploy web-frontend](https://img.shields.io/badge/Vercel-web--frontend-000?logo=vercel)](apps/web-frontend/)
+[![Deploy web-backend](https://img.shields.io/badge/Vercel-web--backend-000?logo=vercel)](apps/web-backend/)
+[![Deploy simulator](https://img.shields.io/badge/Vercel-simulator-000?logo=vercel)](apps/simulator/)
+
 The Smart Courier Box (SCB) is a secure, semi-automated delivery system that helps prevent parcel theft and misplacement, with a modern web experience for users and couriers.
 
 ## Table of Contents

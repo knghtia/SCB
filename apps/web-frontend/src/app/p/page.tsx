@@ -44,9 +44,13 @@ export default function PPage() {
   }, []);
 
   return (
-    <main style={{ padding: 24 }}>
-      <p>{message}</p>
-      <a href="/">Return to home</a>
-    </main>
+    <div className="hero" style={{ maxWidth: 520 }}>
+      <section className="card">
+        <div className="card-body">
+          <p className="mb-4">{message}</p>
+          <a className="btn" href="/">Return to home</a>
+        </div>
+      </section>
+    </div>
   );
 }

@@ -41,21 +41,31 @@ export default function AuthPage() {
   // logout provided by context, ensures Firebase signOut
 
   return (
-    <main style={{ padding: 24 }}>
-      <h1>Auth</h1>
-      <div style={{ display: 'grid', gap: 8, maxWidth: 360 }}>
-        <input placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <input placeholder="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={login}>Login</button>
-          <button onClick={register}>Register</button>
-          <button onClick={logout}>Logout</button>
+    <div className="hero" style={{ maxWidth: 520 }}>
+      <section className="card">
+        <div className="card-body">
+          <h1 className="mb-4">Sign in</h1>
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); login(); }}>
+            <div className="stack">
+              <label className="label" htmlFor="email">Email</label>
+              <input id="email" className="input" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div className="stack">
+              <label className="label" htmlFor="password">Password</label>
+              <input id="password" className="input" placeholder="••••••••" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </div>
+            <div className="row">
+              <button type="submit" className="btn btn-primary">Login</button>
+              <button type="button" className="btn" onClick={register}>Register</button>
+              <button type="button" className="btn" onClick={logout}>Logout</button>
+            </div>
+            <div className="muted" aria-live="polite">{status}</div>
+          </form>
+          <div className="mt-4">
+            <a className="nav-link" href="/profile">Go to Profile</a>
+          </div>
         </div>
-        <div>{status}</div>
-      </div>
-      <div style={{ marginTop: 16 }}>
-        <a href="/profile">Go to Profile</a>
-      </div>
-    </main>
+      </section>
+    </div>
   );
 }

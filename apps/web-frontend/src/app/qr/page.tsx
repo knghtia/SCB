@@ -13,9 +13,15 @@ export default function QRPage() {
   }, []);
 
   return (
-    <main style={{ padding: 24 }}>
-      <h1>QR</h1>
-      <canvas ref={canvasRef} width={200} height={200} />
-    </main>
+    <div className="hero" style={{ maxWidth: 420 }}>
+      <section className="card">
+        <div className="card-body center">
+          <div>
+            <h1 className="mb-4" style={{ textAlign: 'center' }}>QR</h1>
+            <canvas ref={canvasRef} width={200} height={200} />
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }

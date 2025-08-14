@@ -42,8 +42,7 @@
 
   <script>
     // --- Replace Firebase logic with fetch API calls ---
-    // Assume user UID is available via session/cookie/localStorage (for demo, use a placeholder)
-    const uid = localStorage.getItem('uid') || 'demo-uid';
+    const uid = localStorage.getItem('uid');
 
     async function loadHistory() {
       const tbody = document.querySelector('#historyTable tbody');
@@ -67,7 +66,9 @@
           }
           const dateStr = dateObj.toLocaleString();
           const deliveredBox = `<div style="background:#28a745;color:#fff;padding:4px 10px;border-radius:6px;display:inline-block;margin-top:4px;font-size:13px;">delivered</div>`;
-          return `<tr><td>${dateStr}</td><td>${d.action || ''}<br>${deliveredBox}</td></tr>`;
+          const areaId = d.areaId ? `<div style='margin-top:4px;font-size:13px;'>Area ID: ${d.areaId}</div>` : '';
+          const qrLink = d.qrKeyId ? `<div style='margin-top:4px;font-size:13px;'>QR: <a href='https://smart-courier-box.vercel.app/qr?c=${d.qrKeyId}' target='_blank'>${d.qrKeyId}</a></div>` : '';
+          return `<tr><td>${dateStr}</td><td>${d.action || ''}<br>${deliveredBox}${areaId}${qrLink}</td></tr>`;
         });
         tbody.innerHTML = rows.join('');
       } catch (e) {

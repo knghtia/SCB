@@ -38,21 +38,19 @@
 
   <script>
     
-    function sendEmail(){
-
+    async function sendEmail(){
       // Parse URL parameters from the current page
-    const params = new URLSearchParams(window.location.search);
-    const email = params.get('e');
-    const code = params.get('c');
+      const params = new URLSearchParams(window.location.search);
+      const email = params.get('e');
+      const code = params.get('c');
+      const areaID = params.get('a');
+      const serID = params.get('s');
 
-    const areaID = params.get('a'); // <
-    const serID = params.get('s'); // < DO SOMETHING WITH THESE
+      if (!email || !code) {
+        document.getElementById('message').textContent = "Missing email or code in the URL.";
+        return;
+      }
 
-    console.log(serID + " " + areaID);
-
-    if (!email || !code) {
-      document.getElementById('message').textContent = "Missing email or code in the URL.";
-    } else {
       // Prepare template parameters
       const templateParams = {
         email: atob(email),
@@ -60,16 +58,49 @@
       };
 
       // Send email
-      emailjs.send('service_agd4kkq', 'template_z1lh75k', templateParams)
-        .then(function(response) {
-          console.log('SUCCESS!', response.status, response.text);
-          document.getElementById('message').textContent = "Request sent successfully, you can close this page now.";
-        }, function(error) {
-          console.error('FAILED...', error);
-          document.getElementById('message').textContent = "Failed to send email. Please try again.";
-        });
-    }
+      try {
+        await emailjs.send('service_agd4kkq', 'template_z1lh75k', templateParams);
+        document.getElementById('message').textContent = "Request sent successfully, you can close this page now.";
+      } catch (error) {
+        console.error('FAILED...', error);
+        document.getElementById('message').textContent = "Failed to send email. Please try again.";
+        return;
+      }
 
+      // --- Post parcel data to database ---
+      try {
+        // Get recipient UID by email
+        const profileRes = await fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
+        const profile = await profileRes.json();
+        const recipientId = profile.uid || null;
+
+        // Prepare parcel data
+        const parcelData = {
+          courierId: null,
+          createdAt: 'FIREBASE_TIMESTAMP',
+          deliveredAt: 'FIREBASE_TIMESTAMP',
+          deliveryAddress: null,
+          qrKeyId: code,
+          recipientId: recipientId,
+          retrievedAt: null,
+          status: null,
+          areaId: atob(areaID),
+          serialNumber: atob(serID)
+        };
+
+        // Post to /api/parcels
+        const res = await fetch('/api/parcels', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parcelData)
+        });
+        if (!res.ok) {
+          throw new Error('Failed to save parcel data');
+        }
+        console.log('Parcel data saved');
+      } catch (err) {
+        console.error('Error posting parcel data:', err);
+      }
     }
     
   </script>

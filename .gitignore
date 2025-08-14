@@ -13,6 +13,7 @@ logs/
 # Ignore build output
 dist/
 build/
+.next/
 
 # Ignore system files
 .DS_Store
@@ -28,3 +29,4 @@ Thumbs.db
 *.swp
 *.bak
 *.orig
+

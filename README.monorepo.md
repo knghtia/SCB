@@ -10,5 +10,5 @@ This repo hosts 4 apps and shared packages:
 
 Notes:
 - Each app deploys separately (Vercel for web-frontend, web-backend, simulator; Expo for mobile).
-- The current root server (`index.js`) is not modified; API code will be migrated into web-backend API routes.
-- After migration, prefer Firebase Web SDK in clients and verify ID tokens on backend.
+- The legacy root server has been removed; use Next.js API routes in `apps/web-backend`.
+- Prefer Firebase Web SDK in clients and verify ID tokens on backend.

@@ -4,7 +4,7 @@ import Navbar from '../../components/navbar';
 export default function ShellLayout({ children }: { children: React.ReactNode }) {
   return (
   <html suppressHydrationWarning>
-      <body>
+  <body suppressHydrationWarning>
         <header className="navbar">
           <div className="container navbar-inner">
             <Navbar />

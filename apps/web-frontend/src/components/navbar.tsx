@@ -12,11 +12,12 @@ function Link({ href, children }: { href: string; children: React.ReactNode }) {
 
 export default function Navbar() {
   return (
-    <nav className="container" aria-label="Primary">
+    <nav aria-label="Primary">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div className="row" style={{ gap: 10 }}>
-            <Logo />
-          </div>
+          <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+              <Logo />
+              <span className="brand" style={{ fontSize: 14, color: 'var(--color-muted)' }}>SCB Frontend</span>
+            </div>
         <div className="nav-links">
           <Link href="/">Home</Link>
           <Link href="/auth">Auth</Link>

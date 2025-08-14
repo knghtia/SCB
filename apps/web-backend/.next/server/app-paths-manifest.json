@@ -1,4 +1,7 @@
 {
+  "/health/page": "app/health/page.js",
   "/api/history/route": "app/api/history/route.js",
+  "/page": "app/page.js",
+  "/api/parcels/route": "app/api/parcels/route.js",
   "/api/profile/route": "app/api/profile/route.js"
 }

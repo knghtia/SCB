@@ -31,7 +31,12 @@ export default function HistoryPage() {
           });
         }
         if (!res.ok) {
-          throw new Error(`Request failed: ${res.status}`);
+          let msg = `Request failed: ${res.status}`;
+          try {
+            const err = await res.json();
+            if (err?.error) msg = err.error;
+          } catch {}
+          throw new Error(msg);
         }
         const data = await res.json();
         // Normalize possible shapes to an array

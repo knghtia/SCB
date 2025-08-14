@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>SCB Delivery Simulator</title>
+  <link rel="stylesheet" href="./theme.css" />
   <style>
     :root {
       --primary: #2c3e50;
@@ -18,7 +19,6 @@
       max-width: 1000px;
       margin: 0 auto;
       padding: 20px;
-      background-color: #ecf0f1;
     }
 
     h1 {
@@ -175,40 +175,71 @@
   </style>
 </head>
 <body>
-  <h1>Smart Courier Box Simulator</h1>
-
-  <div class="simulator-container">
-    <div class="left-panel">
-      <img id="boxImage" src="images/box-closed.png" alt="Box Status" />
-    </div>
-
-    <div class="right-panel" style="flex: 1;">
-      <div class="scanner-stage">
-        <div class="scanner-container" id="scannerView">
-          <p style="font-size: 1.5em;">Click "Start Delivery" to begin</p>
-        </div>
-        <p class="scanner-message" id="scannerMessage">Ready to scan recipient email QR</p>
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <div class="row" style="gap: 10px; align-items: center;">
+        <a href="./" class="brand" aria-label="Smart Courier Box home">
+          <span class="sr-only">Smart Courier Box</span>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="14" rx="3" ry="3" stroke="currentColor" opacity="0.9"/>
+            <path d="M3 9h18" stroke="currentColor" opacity="0.6"/>
+            <circle cx="17.5" cy="15" r="1.1" fill="#10b981" />
+          </svg>
+        </a>
+        <span class="brand" style="font-size: 14px; color: var(--color-muted);">SCB Simulator</span>
       </div>
-
-      <div class="status-indicator status-waiting" id="statusIndicator">
-        System Ready
-      </div>
-
-      <div class="qr-generator" id="qrGenerator">
-        <h3>Generated Pickup QR Code</h3>
-        <div class="qr-code-container">
-          <canvas id="qrCanvas"></canvas>
-        </div>
-        <p>Please scan this QR code to open the box</p>
-      </div>
-
-      <div class="control-panel">
-        <button class="action-btn" id="startBtn">Start Delivery</button>
-        <button class="action-btn secondary" id="scanPickupBtn" disabled>Scan Pickup Code</button>
-        <button class="action-btn" id="resetBtn" disabled>Reset System</button>
+      <div class="nav-actions">
+        <button class="action-btn" id="startBtn">Start</button>
+        <button class="action-btn secondary" id="scanPickupBtn" disabled>Scan Pickup</button>
+        <button class="action-btn" id="resetBtn" disabled>Reset</button>
       </div>
     </div>
-  </div>
+  </header>
+
+  <main class="container page">
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-body">
+          <h2 class="card-title">Box</h2>
+          <img id="boxImage" src="images/box-closed.png" alt="Box Status" style="max-width: 100%; height: 260px; object-fit: contain;" />
+        </div>
+      </section>
+
+      <section class="stack" style="display: grid; gap: 12px;">
+        <div class="card">
+          <div class="card-body">
+            <h2 class="card-title">Scanner</h2>
+            <div class="scanner-stage" style="margin-bottom: 8px;">
+              <div class="scanner-container" id="scannerView" style="height: 260px;">
+                <p style="font-size: 1em; color: var(--color-muted);">Click "Start Delivery" to begin</p>
+              </div>
+              <p class="scanner-message" id="scannerMessage" style="margin: 6px 0 0;">Ready to scan recipient email QR</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="statusIndicator" class="status-indicator status-waiting" style="margin: 0;">System Ready</div>
+
+        <div class="card" id="qrCard">
+          <div class="card-body">
+            <h2 class="card-title">Generated Pickup QR Code</h2>
+            <div class="qr-generator" id="qrGenerator" style="display: none;">
+              <div class="qr-code-container" style="padding: 12px;">
+                <canvas id="qrCanvas" style="width: 180px; height: 180px;"></canvas>
+              </div>
+              <p style="margin: 8px 0 0;">Please scan this QR code to open the box</p>
+            </div>
+          </div>
+        </div>
+
+        
+      </section>
+    </div>
+  </main>
+
+  <footer class="container footer">
+    Smart Courier Box · Simulator
+  </footer>
 
   <audio id="unlockSound" src="sounds/unlock.mp3" preload="auto"></audio>
   <audio id="lockSound" src="sounds/lock.mp3" preload="auto"></audio>

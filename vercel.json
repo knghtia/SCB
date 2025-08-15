@@ -12,16 +12,8 @@
     ],
     "routes": [
         {
-            "src": "^/api(?:/.*)?$",
-            "dest": "/api/index.js"
-        },
-        {
-            "src": "^/$",
-            "dest": "/public/register.html"
-        },
-        {
             "src": "^/(.*)$",
-            "dest": "/public/$1"
+            "dest": "/api/index.js"
         }
     ]
 }

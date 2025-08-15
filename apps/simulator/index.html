@@ -12,10 +12,12 @@
       <div class="row" style="gap: 10px; align-items: center;">
         <a href="./" class="brand" aria-label="Smart Courier Box home">
           <span class="sr-only">Smart Courier Box</span>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="14" rx="3" ry="3" stroke="currentColor" opacity="0.9"/>
-            <path d="M3 9h18" stroke="currentColor" opacity="0.6"/>
-            <circle cx="17.5" cy="15" r="1.1" fill="#10b981" />
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 4l6 3v6l-6 3-6-3V7l6-3z" stroke="currentColor" opacity="0.9"/>
+            <path d="M9.5 10.5l3 2.5 3-2.5" stroke="currentColor" opacity="0.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="9.5" cy="10.5" r="1.2" fill="#10b981"/>
+            <circle cx="12.5" cy="13" r="1.2" fill="#10b981"/>
+            <circle cx="15.5" cy="10.5" r="1.2" fill="#10b981"/>
           </svg>
         </a>
         <span class="brand" style="font-size: 14px; color: var(--color-muted);">SCB Simulator</span>
@@ -30,41 +32,43 @@
 
   <main class="container page">
     <div class="grid-2">
-      <section class="card">
-        <div class="card-body">
-          <h2 class="card-title">Box</h2>
-          <img id="boxImage" src="images/box-closed.png" alt="Box Status" style="max-width: 100%; height: 260px; object-fit: contain;" />
-        </div>
-      </section>
-
-      <section class="stack" style="display: grid; gap: 12px;">
+      <!-- Left column: compact stack -->
+      <section class="stack">
         <div class="card">
           <div class="card-body">
-            <h2 class="card-title">Scanner</h2>
-            <div class="scanner-stage" style="margin-bottom: 8px;">
-              <div class="scanner-container" id="scannerView" style="height: 260px;">
-                <p style="font-size: 1em; color: var(--color-muted);">Click "Start Delivery" to begin</p>
-              </div>
-              <p class="scanner-message" id="scannerMessage" style="margin: 6px 0 0;">Ready to scan recipient email QR</p>
-            </div>
+            <h2 class="card-title">Box</h2>
+            <img id="boxImage" src="images/box-closed.png" alt="Box Status" />
           </div>
         </div>
 
-        <div id="statusIndicator" class="status-indicator status-waiting" style="margin: 0;">System Ready</div>
+        <div id="statusIndicator" class="status-indicator status-waiting">System Ready</div>
 
         <div class="card" id="qrCard">
           <div class="card-body">
             <h2 class="card-title">Generated Pickup QR Code</h2>
-            <div class="qr-generator" id="qrGenerator" style="display: none;">
-              <div class="qr-code-container" style="padding: 12px;">
-                <canvas id="qrCanvas" style="width: 180px; height: 180px;"></canvas>
+            <div class="qr-generator" id="qrGenerator">
+              <div class="qr-code-container">
+                <canvas id="qrCanvas"></canvas>
               </div>
-              <p style="margin: 8px 0 0;">Please scan this QR code to open the box</p>
+              <p class="muted" style="margin: 8px 0 0;">Please scan this QR code to open the box</p>
             </div>
           </div>
         </div>
+      </section>
 
-        
+      <!-- Right column: large scanner -->
+  <section class="scanner-col">
+        <div class="card">
+          <div class="card-body">
+            <h2 class="card-title">Scanner</h2>
+            <div class="scanner-stage">
+              <div class="scanner-container" id="scannerView">
+                <p class="muted" style="font-size: 1em;">Click "Start Delivery" to begin</p>
+              </div>
+              <p class="scanner-message" id="scannerMessage">Ready to scan recipient email QR</p>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   </main>
@@ -240,14 +244,15 @@
         if (isValidEmail(decodedText)) {
           generatedCode = generatePickupCode();
           QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?e=" + decodedText + "&c=" + btoa(generatedCode) + "&a=" + btoa(areaID) + "&s=" + btoa(serID), {
-            width: 200,
-            margin: 2
+            width: 160,
+            margin: 1
           }, function (error) {
             if (error) console.error(error);
           });
           updateSystemState(SystemState.CODE_GENERATED);
           html5QrcodeScanner.clear();
           scannerView.innerHTML = '<p style="font-size: 1.5em;">Waiting for pickup code scan</p>';
+            scannerView.innerHTML = '<p class="muted" style="font-size: 1em;">Waiting for pickup code scan</p>';
         } else {
           scannerMessage.textContent = "Invalid email QR code, please try again";
         }
@@ -270,7 +275,7 @@
       if (html5QrcodeScanner && typeof html5QrcodeScanner.clear === 'function') {
         html5QrcodeScanner.clear();
       }
-      scannerView.innerHTML = '<p style="font-size: 1.5em;">Click "Start Delivery" to begin</p>';
+  scannerView.innerHTML = '<p class="muted" style="font-size: 1em;">Click "Start Delivery" to begin</p>';
       updateSystemState(SystemState.READY);
     }
 

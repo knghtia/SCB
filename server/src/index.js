@@ -1,28 +1,15 @@
+require('dotenv').config();
 const firebase = require('firebase/compat/app');
 require('firebase/compat/auth');
 const express = require('express');
 const app = express();
 const path = require('path');
 const Client = require('@emailjs/nodejs');
-require('dotenv').config();
 const { createCanvas, loadImage } = require('canvas');
 const QRCode = require('qrcode');
 
-// --- Firebase Admin SDK ---
-const admin = require('firebase-admin');
-admin.initializeApp({
-    credential: admin.credential.cert({
-        projectId: process.env.PROJECT_ID,
-        clientEmail: process.env.client_email,
-        privateKey: process.env.private_key.replace(/\\n/g, '\n'),
-        privateKeyId: process.env.private_key_id,
-        clientId: process.env.client_id,
-        authUri: process.env.auth_uri,
-        tokenUri: process.env.token_uri,
-        authProviderX509CertUrl: process.env.auth_provider_x509_cert_url,
-        clientC509CertUrl: process.env.client_x509_cert_url
-    })
-});
+// --- Firebase Admin SDK (centralized) ---
+const admin = require('./config/firebaseAdmin');
 const db = admin.firestore();
 
 const firebaseConfig = {
@@ -34,52 +21,81 @@ const firebaseConfig = {
     appId: process.env.APP_ID,
     measurementId: process.env.MEASUREMENT_ID
 };
-if (!firebase.apps.length) {
-    firebase.initializeApp(firebaseConfig);
+let auth = null;
+if (process.env.NODE_ENV !== 'test') {
+    if (!firebase.apps.length) {
+        firebase.initializeApp(firebaseConfig);
+    }
+    auth = firebase.auth();
+} else {
+    // Minimal mock auth for tests (not used by health endpoint)
+    auth = {
+        createUserWithEmailAndPassword: async () => ({}),
+        signInWithEmailAndPassword: async () => ({}),
+        signOut: async () => ({})
+    };
 }
-const auth = firebase.auth();
 
 const port = process.env.PORT || 8080;
 
 app.use(express.json());
 
+// Resolve public directory robustly (several possible locations depending on how server is started)
+const fs = require('fs');
+const candidatePublicDirs = [
+    path.join(__dirname, '..', '..', 'public'), // repo-root when running from server/src (server/src -> ../.. -> repo)
+    path.join(process.cwd(), '..', 'public'), // when cwd is server
+    path.join(process.cwd(), 'public') // when cwd is repo root
+];
+let publicDir = candidatePublicDirs.find(d => fs.existsSync(d));
+if (!publicDir) {
+    // fallback to repo-root candidate and warn
+    publicDir = path.join(__dirname, '..', '..', 'public');
+    console.warn('Warning: public directory not found in candidate locations, defaulting to', publicDir);
+}
+// Serve register.html as the default index page instead of index.html
+app.use(express.static(publicDir, { index: 'register.html' }));
+
 app.get("/", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/register.html"));
+    res.sendFile(path.join(publicDir, "register.html"));
 });
 
 app.get("/home", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/register.html"));
+    res.sendFile(path.join(publicDir, "register.html"));
 
 });
 
 app.get("/profile", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/profile.html"));
+    res.sendFile(path.join(publicDir, "profile.html"));
 
 });
 
 app.get("/qr", (req, res) =>{
-    res.sendFile(path.join(__dirname, "public/qr.html"));
+    res.sendFile(path.join(publicDir, "qr.html"));
 
 })
 
 app.get("/data", (req, res) =>{
-    res.sendFile(path.join(__dirname, "public/data.html"));
+    res.sendFile(path.join(publicDir, "data.html"));
 
 })
 
 app.get("/history", (req, res) =>{
-    res.sendFile(path.join(__dirname, "public/history.html"));
+    res.sendFile(path.join(publicDir, "history.html"));
 
 })
+
+// Health-check endpoint
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', uptime: process.uptime() });
+});
 
 app.post("/api/email-key", (req, res) =>{
     res.json({key: process.env.PUBLICKEY});
 });
 
 
-// Get user profile
-// Get user profile by email, then use UID for all DB calls
-// REMOVE: where from firebase/firestore
+// Get user profile by email
 app.get('/api/profile/:email', async (req, res) => {
     try {
         const usersRef = db.collection('users');
@@ -145,7 +161,7 @@ app.post('/api/history/:email', async (req, res) => {
     }
 });
 
-// Update user profile
+// Update user profile by uid
 app.post('/api/profile/:uid', async (req, res) => {
     try {
         await db.collection('users').doc(req.params.uid).set({
@@ -158,7 +174,7 @@ app.post('/api/profile/:uid', async (req, res) => {
     }
 });
 
-// Get user history
+// Get user history by uid
 app.get('/api/history/:uid', async (req, res) => {
     try {
         const snap = await db.collection('users').doc(req.params.uid).collection('history').orderBy('date', 'desc').get();
@@ -169,7 +185,7 @@ app.get('/api/history/:uid', async (req, res) => {
     }
 });
 
-// Add history entry
+// Add history entry by uid
 app.post('/api/history/:uid', async (req, res) => {
     try {
         await db.collection('users').doc(req.params.uid).collection('history').add({
@@ -204,16 +220,36 @@ app.post('/api/parcels', async (req, res) => {
     }
 });
 
-// Signup endpoint
+// Signup endpoint - create Firebase Auth user via Admin SDK and a Firestore `users` document
 app.post("/signup", async (req, res) => {
     const { email, password } = req.body;
+    if (!email || !password) return res.status(400).json({ success: false, error: 'Missing email or password' });
     try {
-        const userCredential = await auth.createUserWithEmailAndPassword(email, password);
-        console.log("Signed up as " + userCredential.user.email);
-        res.json({ success: true, user: userCredential.user.email });
+        if (admin && typeof admin.auth === 'function') {
+            // Create the user via Admin SDK
+            const userRecord = await admin.auth().createUser({ email, password });
+            const uid = userRecord.uid;
+
+            // Create a Firestore document under `users/{uid}` with default fields
+            await db.collection('users').doc(uid).set({
+                address: '',
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                email: email,
+                name: '',
+                phone: '',
+                role: 'user',
+                uid: uid
+            });
+
+            console.log(`Created user ${email} (${uid}) via Admin SDK`);
+            return res.json({ success: true, user: email, uid });
+        } else {
+            // Admin SDK not available (mocked) — don't attempt client auth here
+            return res.status(500).json({ success: false, error: 'Firebase Admin not available on server' });
+        }
     } catch (error) {
-        console.error("Error:", error.message);
-        res.status(400).json({ success: false, error: error.message });
+        console.error('Error creating user:', error && error.message ? error.message : error);
+        res.status(400).json({ success: false, error: error.message || String(error) });
     }
 });
 
@@ -243,7 +279,7 @@ app.post("/logout", async (req, res) => {
 });
 
 app.get("/p/", (req, res) => {
-    res.sendFile(path.join(__dirname, "public/index.html"));
+    res.sendFile(path.join(publicDir, "index.html"));
     if (!req.query || Object.keys(req.query).length === 0) {
         console.log("No query parameters found in request.");
     } else {
@@ -251,9 +287,11 @@ app.get("/p/", (req, res) => {
         const emailID = req.query.e;
         const code = req.query.c;
 
+        const { decodeBase64 } = require('./utils/validators');
+
         // Validate email
         function isValidEmail(email) {
-            var tempE = atob(email);
+            var tempE = decodeBase64(email);
             const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             return emailRegex.test(tempE);
         }
@@ -266,6 +304,10 @@ app.get("/p/", (req, res) => {
 
 });
 
-app.listen(port, () => {
-    console.log(`Server is running on port ${port}`);
-});
+if (require.main === module) {
+    app.listen(port, () => {
+        console.log(`Server is running on port ${port}`);
+    });
+}
+
+module.exports = app;

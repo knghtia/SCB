@@ -178,7 +178,7 @@
     <div class="nav-right">
       <span id="signInBtn" class="sign-in-button">Sign In</span>
       <span id="avatar" class="avatar" style="display:none;">
-        <a href="profile.html" id="profileLink" style="text-decoration: none; color: green;">
+        <a href="#" id="profileLink" style="text-decoration: none; color: green;">
           👤 <span id="userEmailDisplay"></span>
         </a> |
         <a href="#" onclick="logout()">Logout</a>
@@ -296,13 +296,17 @@ function logout() {
 }
 
 function updateUI(loggedIn, userEmail = '') {
-  signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
-  avatar.style.display = loggedIn ? 'inline-block' : 'none';
-  if (loggedIn) {
-    document.getElementById("userEmailDisplay").textContent = userEmail;
-  }
-}
+      signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
+      avatar.style.display = loggedIn ? 'inline-block' : 'none';
 
+      // Hide the email display element
+      document.getElementById('userEmailDisplay').style.display = 'none';
+
+      // Only show the profile icon and the link
+      if (loggedIn) {
+        document.getElementById("profileLink").style.display = 'inline-block'; // Show profile link
+      }
+ }
 document.getElementById('loginForm').onsubmit = async function (e) {
   e.preventDefault();
   spinner.style.display = 'inline-block';

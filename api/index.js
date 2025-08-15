@@ -2,7 +2,7 @@
 // This mirrors common Vercel layouts where an /api/index.js exports an Express
 // app. It delegates to the existing server Express app so local development
 // behavior is preserved while making Vercel routing simpler.
-const app = require('../server/src/index');
+const app = require('../server/src/index.js');
 
 // Optional simple CORS handling similar to the StackOverflow example.
 const whitelist = ['*'];

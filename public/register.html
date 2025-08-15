@@ -296,17 +296,10 @@ function logout() {
 }
 
 function updateUI(loggedIn, userEmail = '') {
-      signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
-      avatar.style.display = loggedIn ? 'inline-block' : 'none';
-
-      // Hide the email display element
-      document.getElementById('userEmailDisplay').style.display = 'none';
-
-      // Only show the profile icon and the link
-      if (loggedIn) {
-        document.getElementById("profileLink").style.display = 'inline-block'; // Show profile link
-      }
- }
+  signInBtn.style.display = loggedIn ? 'none' : 'inline-block'; 
+  avatar.style.display = loggedIn ? 'inline-block' : 'none'; 
+  if (loggedIn) { document.getElementById("userEmailDisplay").textContent = userEmail; }
+}
 document.getElementById('loginForm').onsubmit = async function (e) {
   e.preventDefault();
   spinner.style.display = 'inline-block';

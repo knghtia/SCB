@@ -78,6 +78,7 @@ a:hover { color: var(--color-primary-600); }
 .grid-2 {
   display: grid;
   grid-template-columns: 0.9fr 1.1fr; /* slimmer left, wider right */
+  grid-template-rows: 1fr; /* make the single row fill the available height */
   gap: var(--space-6);
   /* Allow grid to grow to fill the page area */
   flex: 1;
@@ -128,6 +129,7 @@ a:hover { color: var(--color-primary-600); }
 .scanner-message { font-size: 1em; text-align: center; margin: var(--space-2) 0; }
 
 /* Right column stretches: card and its content fill remaining height */
+.scanner-col { display: flex; flex-direction: column; min-height: 0; }
 .scanner-col,
 .scanner-col .card,
 .scanner-col .card-body {
@@ -136,8 +138,12 @@ a:hover { color: var(--color-primary-600); }
 .scanner-col .card-body {
   display: flex;
   flex-direction: column;
+  min-height: 0; /* allow inner flex child to grow without overflow */
 }
 .scanner-stage { flex: 1; display: flex; flex-direction: column; }
+
+/* Ensure the scanning viewport uses all allocated space */
+#scannerView { width: 100%; height: 100%; }
 
 /* Box image small and constrained */
 #boxImage {

@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Panel - Boxes</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 24px; background: #f7f9fc; }
+    .nav { display:flex; gap:12px; margin-bottom: 16px; }
+    button { padding: 8px 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+    table { border-collapse: collapse; width: 100%; margin-top: 16px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+    th, td { border: 1px solid #eee; padding: 10px; text-align: left; }
+    th { background-color: #fafafa; }
+    .empty { padding: 16px; color: #666; }
+  </style>
+</head>
+<body>
+  <div class="nav">
+    <button onclick="window.location.href='/profile'">Back to Profile</button>
+    <button onclick="window.history.back()">Back</button>
+    <button onclick="logout()">Logout</button>
+  </div>
+
+  <h2>SCB Boxes</h2>
+
+  <div style="margin-top:12px">
+  <button id="openFormBtn" onclick="toggleForm()">Open forum</button>
+  <button id="openReportBtn" onclick="toggleReportForm()">Report</button>
+    <div id="boxForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:360px;">
+      <label>Area code (2 digits)</label>
+  <input id="areaCodeInput" type="text" maxlength="2" style="width:80px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      <div style="margin-top:8px; display:flex; gap:8px;">
+        <button onclick="createBox()">Create Box</button>
+        <button onclick="toggleForm(true)">Cancel</button>
+      </div>
+      <div id="formMsg" style="margin-top:8px;color:#d00"></div>
+    </div>
+    <div id="reportForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:560px;">
+      <label>Area code (2 digits)</label>
+  <input id="reportAreaCode" type="text" maxlength="2" style="width:80px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      <label style="margin-top:8px; display:block;">Status</label>
+      <select id="reportStatus" style="width:100%; padding:8px; border-radius:6px; margin-top:6px;">
+        <option value="Normal">Normal</option>
+        <option value="Issue">Issue</option>
+      </select>
+      <label style="margin-top:8px; display:block;">Description</label>
+  <textarea id="reportDescription" style="width:100%; max-width:420px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" rows="2" placeholder="Short description (optional)"></textarea>
+      <div style="margin-top:8px; display:flex; gap:8px;">
+        <button onclick="submitReport()">Submit Report</button>
+        <button onclick="toggleReportForm(true)">Cancel</button>
+      </div>
+      <div id="reportMsg" style="margin-top:8px;color:#d00"></div>
+    </div>
+  </div>
+
+  <table id="boxesTable">
+    <thead>
+      <tr><th>ID</th><th>Serial</th><th>Location</th><th>Status</th><th>Recent Delivery</th><th>Area ID</th></tr>
+    </thead>
+    <tbody><tr><td class="empty" colspan="6">Loading...</td></tr></tbody>
+  </table>
+
+  <script>
+    async function loadBoxes() {
+      const tbody = document.querySelector('#boxesTable tbody');
+      tbody.innerHTML = '<tr><td class="empty" colspan="5">Loading...</td></tr>';
+      try {
+        const res = await fetch('/api/boxes?type=SCB');
+        if (!res.ok) throw new Error('Failed to fetch boxes');
+        const data = await res.json();
+        if (!data || !data.length) {
+      tbody.innerHTML = '<tr><td class="empty" colspan="6">No SCB boxes found.</td></tr>';
+          return;
+        }
+  const rows = data.map(b => {
+          const id = b.id || '';
+          const serial = b.serialNumber || b.serial || '';
+          const location = b.location || b.address || '';
+          const areaId = b.areaId || '';
+          const status = b.status || 'working';
+          let recent = '';
+          if (b.recentDeliveryCreatedAt) {
+            const d = b.recentDeliveryCreatedAt;
+            if (d && d.seconds) recent = new Date(d.seconds * 1000).toLocaleString();
+            else recent = new Date(d).toLocaleString();
+          } else {
+            recent = '—';
+          }
+          // Make row clickable and include data-area attribute; mark status cell with class
+          return `<tr class="box-row" data-area="${areaId}" data-desc="${(b.description||'').replace(/"/g,'&quot;')}"><td>${id}</td><td>${serial}</td><td>${location}</td><td class="status-cell" style="cursor:pointer;">${status}</td><td>${recent}</td><td>${areaId}</td></tr>`;
+        });
+        tbody.innerHTML = rows.join('');
+        // attach click handlers
+        document.querySelectorAll('.box-row').forEach(r => r.addEventListener('click', async (ev) => {
+          // If click target was status cell, open description modal instead
+          const target = ev.target;
+          if (target && target.classList && target.classList.contains('status-cell')) {
+            const desc = r.getAttribute('data-desc') || '';
+            openDescriptionWindow(desc);
+            return;
+          }
+          const aid = r.getAttribute('data-area');
+          if (!aid) return;
+          await openDeliveriesWindow(aid);
+        }));
+      } catch (e) {
+  console.error(e);
+  tbody.innerHTML = `<tr><td class="empty" colspan="6">Failed to load: ${e.message}</td></tr>`;
+      }
+    }
+
+    function logout() { localStorage.removeItem('uid'); window.location.href = '/home'; }
+    async function createBox() {
+      const input = document.getElementById('areaCodeInput');
+      const msg = document.getElementById('formMsg');
+      msg.textContent = '';
+      const val = (input.value || '').trim();
+      if (!/^\d{2}$/.test(val)) { msg.textContent = 'Enter a 2-digit area code'; return; }
+      try {
+        const res = await fetch('/api/boxes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ areaCode: val })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data && data.error ? data.error : 'Create failed');
+        // success: close form, clear input, refresh list
+        toggleForm(true);
+        input.value = '';
+        await loadBoxes();
+      } catch (e) {
+        console.error(e);
+        msg.textContent = e.message || String(e);
+      }
+    }
+
+    function toggleForm(close) {
+      const form = document.getElementById('boxForm');
+      const btn = document.getElementById('openFormBtn');
+      if (close === true) { form.style.display = 'none'; btn.textContent = 'Open forum'; return; }
+      if (form.style.display === 'none') { form.style.display = ''; btn.textContent = 'Hide forum'; } else { form.style.display = 'none'; btn.textContent = 'Open forum'; }
+    }
+
+    function toggleReportForm(close) {
+      const form = document.getElementById('reportForm');
+      const btn = document.getElementById('openReportBtn');
+      if (close === true) { form.style.display = 'none'; btn.textContent = 'Report'; return; }
+      if (form.style.display === 'none') { form.style.display = ''; btn.textContent = 'Hide Report'; } else { form.style.display = 'none'; btn.textContent = 'Report'; }
+    }
+
+    async function submitReport() {
+      const area = document.getElementById('reportAreaCode').value.trim();
+      const status = document.getElementById('reportStatus').value;
+      const desc = document.getElementById('reportDescription').value.trim();
+      const msg = document.getElementById('reportMsg');
+      msg.textContent = '';
+      if (!/^\d{2}$/.test(area)) { msg.textContent = 'Enter a 2-digit area code'; return; }
+      try {
+        const res = await fetch('/api/boxes/report', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ areaCode: area, status, description: desc })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data && data.error ? data.error : 'Report failed');
+        msg.style.color = '#080'; msg.textContent = `Updated ${data.updated} boxes.`;
+        await loadBoxes();
+      } catch (e) { msg.style.color = '#d00'; msg.textContent = e.message || String(e); }
+    }
+
+    function openDescriptionWindow(desc) {
+      const modal = document.getElementById('descriptionModal');
+      const body = document.getElementById('descriptionBody');
+      body.textContent = desc || '(empty)';
+      modal.style.display = 'block';
+    }
+
+    window.addEventListener('DOMContentLoaded', loadBoxes);
+
+    // Modal / window to show deliveries
+    async function openDeliveriesWindow(areaId) {
+      // fetch parcels
+      const modal = document.getElementById('deliveriesModal');
+      const list = document.getElementById('deliveriesList');
+      const title = document.getElementById('deliveriesTitle');
+      title.textContent = `Recent deliveries for area ${areaId}`;
+      list.innerHTML = '<li>Loading...</li>';
+      modal.style.display = 'block';
+      try {
+        const res = await fetch(`/api/parcels?areaId=${encodeURIComponent(areaId)}`);
+        if (!res.ok) throw new Error('Failed to fetch deliveries');
+        const data = await res.json();
+        if (!data || !data.length) { list.innerHTML = '<li>No deliveries found.</li>'; return; }
+        list.innerHTML = data.map(d => {
+          let dateStr = 'unknown';
+          const dt = d.createdAt || d.date || null;
+          if (dt) {
+            if (dt.seconds) dateStr = new Date(dt.seconds * 1000).toLocaleString(); else dateStr = new Date(dt).toLocaleString();
+          }
+          return `<li><strong>${dateStr}</strong> — ${d.action || d.status || ''} (parcel id: ${d.id})</li>`;
+        }).join('');
+      } catch (e) {
+        list.innerHTML = `<li>Failed to load: ${e.message}</li>`;
+      }
+    }
+
+    function closeDeliveriesWindow(){ document.getElementById('deliveriesModal').style.display='none'; }
+  </script>
+
+  <!-- Deliveries modal -->
+  <div id="deliveriesModal" style="display:none; position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; padding:16px; border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.2); max-width:800px; width:90%; z-index:1000;">
+    <div style="display:flex; justify-content:space-between; align-items:center;"><h3 id="deliveriesTitle">Deliveries</h3><button onclick="closeDeliveriesWindow()">Close</button></div>
+    <ul id="deliveriesList" style="max-height:60vh; overflow:auto; margin-top:8px; padding-left:18px;"></ul>
+  </div>
+  
+  <!-- Description modal -->
+  <div id="descriptionModal" style="display:none; position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; padding:16px; border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.2); max-width:600px; width:80%; z-index:1001;">
+    <div style="display:flex; justify-content:space-between; align-items:center;"><h3>Description</h3><button onclick="document.getElementById('descriptionModal').style.display='none'">Close</button></div>
+    <div id="descriptionBody" style="margin-top:8px; white-space:pre-wrap;"></div>
+  </div>
+</body>
+</html>

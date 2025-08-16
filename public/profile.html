@@ -75,6 +75,7 @@
 
     <div class="btns">
       <button class="save-button" onclick="save()">Save</button>
+  <button id="adminButton" class="secondary" style="display:none" onclick="window.location.href='/admin'">Admin Panel</button>
       <button class="secondary" onclick="window.location.href='/history'">View History</button>
       <button class="secondary" onclick="window.history.back()">Back</button>
       <button class="logout-button" onclick="logout()">Logout</button>
@@ -94,6 +95,11 @@
         const res = await fetch(`/api/profile/${encodeURIComponent(userEmail)}`);
         if (!res.ok) throw new Error('Failed to fetch profile');
         const data = await res.json();
+          // Show admin button if the server reports role === 'admin'
+          if (data && data.role === 'admin') {
+            const btn = document.getElementById('adminButton');
+            if (btn) btn.style.display = '';
+          }
         if (data.name)    userName.value = data.name;
         if (data.address) userAddress.value = data.address;
         if (data.phone)   userPhone.value = data.phone;

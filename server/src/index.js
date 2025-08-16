@@ -70,6 +70,12 @@ app.get("/profile", (req, res) => {
 
 });
 
+// Admin page (simple static admin UI)
+app.get("/admin", (req, res) => {
+    res.sendFile(path.join(publicDir, "admin.html"));
+
+});
+
 app.get("/qr", (req, res) =>{
     res.sendFile(path.join(publicDir, "qr.html"));
 
@@ -215,6 +221,154 @@ app.post('/api/parcels', async (req, res) => {
             serialNumber
         });
         res.json({ success: true });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Get boxes (defaults to type 'SCB')
+app.get('/api/boxes', async (req, res) => {
+    try {
+        const boxesRef = db.collection('boxes');
+        const filterType = req.query.type || 'SCB';
+        const snap = await boxesRef.where('type', '==', filterType).get();
+        if (snap.empty) return res.json([]);
+        let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+        // For each box, find the most recent parcel in 'parcels' where areaId == box.areaId
+        data = await Promise.all(data.map(async (b) => {
+            try {
+                const areaId = b.areaId || b.areaCode || null;
+                if (!areaId) {
+                    b.recentDeliveryCreatedAt = null;
+                    return b;
+                }
+                // Try ordering by 'date' first
+                let parcelsSnap = await db.collection('parcels')
+                    .where('areaId', '==', areaId)
+                    .orderBy('date', 'desc')
+                    .limit(1)
+                    .get();
+                // If none found, try ordering by 'createdAt'
+                if (parcelsSnap.empty) {
+                    parcelsSnap = await db.collection('parcels')
+                        .where('areaId', '==', areaId)
+                        .orderBy('createdAt', 'desc')
+                        .limit(1)
+                        .get();
+                }
+                if (!parcelsSnap.empty) {
+                    const p = parcelsSnap.docs[0].data();
+                    b.recentDeliveryCreatedAt = p.createdAt || p.date || null;
+                } else {
+                    b.recentDeliveryCreatedAt = null;
+                }
+            } catch (e) {
+                // non-fatal: set null and continue
+                b.recentDeliveryCreatedAt = null;
+            }
+            return b;
+        }));
+
+        res.json(data);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Create a new box for an area code. Body: { areaCode: '12' }
+app.post('/api/boxes', async (req, res) => {
+    try {
+        const { areaCode } = req.body || {};
+        if (!areaCode || !/^\d{2}$/.test(areaCode)) return res.status(400).json({ error: 'areaCode must be 2 digits' });
+
+        // Use a per-area counter document to atomically allocate a seq number
+        const counterRef = db.collection('counters').doc(`boxes_${areaCode}`);
+        const result = await db.runTransaction(async (tx) => {
+            const counterDoc = await tx.get(counterRef);
+            const lastSeq = counterDoc.exists ? (counterDoc.data().lastSeq || 0) : 0;
+            const newSeq = lastSeq + 1;
+            tx.set(counterRef, { lastSeq: newSeq }, { merge: true });
+
+            // serialNumber must be max 10 digits: areaCode (2 digits) + seq padded to 8 digits
+            const serial8 = newSeq.toString().padStart(8, '0');
+            const serialNumber = `${areaCode}${serial8}`; // areaCode + 8 digits => 10 digits total
+            // Document ID format: AA-00000001 (areaCode - seq padded to 8)
+            const docId = `${areaCode}-${newSeq.toString().padStart(8, '0')}`;
+            const boxRef = db.collection('boxes').doc(docId);
+            const data = {
+                areaCode,
+                areaId: areaCode,
+                seq: newSeq,
+                status: 'Normal',
+                description: '',
+                serialNumber,
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                type: 'SCB'
+            };
+            tx.set(boxRef, data);
+            return { id: boxRef.id, ...data };
+        });
+
+        res.json({ success: true, box: result });
+    } catch (e) {
+        console.error('Failed to create box:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Report: update status + description for all boxes matching an areaCode
+app.post('/api/boxes/report', async (req, res) => {
+    try {
+        const { areaCode, status, description } = req.body || {};
+        if (!areaCode || !/^\d{2}$/.test(areaCode)) return res.status(400).json({ error: 'areaCode must be 2 digits' });
+        const boxesRef = db.collection('boxes');
+        const snap = await boxesRef.where('areaId', '==', areaCode).get();
+        if (snap.empty) return res.json({ success: true, updated: 0 });
+        const batch = db.batch();
+        snap.docs.forEach(doc => {
+            const ref = boxesRef.doc(doc.id);
+            batch.update(ref, { status: status || 'Normal', description: description || '' });
+        });
+        await batch.commit();
+        return res.json({ success: true, updated: snap.docs.length });
+    } catch (e) {
+        console.error('Failed to report boxes:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// Get parcels optionally filtered by areaId (ordered by date or createdAt desc)
+app.get('/api/parcels', async (req, res) => {
+    try {
+        const areaId = req.query.areaId;
+        let parcelsRef = db.collection('parcels');
+        if (areaId) {
+            // Fetch parcels for this areaId without orderBy (avoids needing composite indexes), then sort in-memory
+            const snap = await parcelsRef.where('areaId', '==', areaId).get();
+            let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            data.sort((a, b) => {
+                const ta = a.date || a.createdAt || null;
+                const tb = b.date || b.createdAt || null;
+                const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                return vb - va;
+            });
+            return res.json(data);
+        } else {
+            // return recent parcels globally: fetch and sort by createdAt/date
+            const snap = await parcelsRef.get();
+            let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            data.sort((a, b) => {
+                const ta = a.date || a.createdAt || null;
+                const tb = b.date || b.createdAt || null;
+                const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                return vb - va;
+            });
+            // limit to 100 most recent
+            return res.json(data.slice(0, 100));
+        }
     } catch (e) {
         res.status(500).json({ error: e.message });
     }

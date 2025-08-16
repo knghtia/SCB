@@ -117,6 +117,22 @@ app.get('/api/profile/:email', async (req, res) => {
     }
 });
 
+// Delete a box by document ID
+app.delete('/api/boxes/:id', async (req, res) => {
+    try {
+        const id = req.params.id;
+        if (!id) return res.status(400).json({ error: 'Missing box id' });
+        const ref = db.collection('boxes').doc(id);
+        const doc = await ref.get();
+        if (!doc.exists) return res.status(404).json({ error: 'Box not found' });
+        await ref.delete();
+        return res.json({ success: true });
+    } catch (e) {
+        console.error('Failed to delete box:', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // Update user profile by email (find UID first)
 app.post('/api/profile/:email', async (req, res) => {
     try {
@@ -208,6 +224,23 @@ app.post('/api/history/:uid', async (req, res) => {
 app.post('/api/parcels', async (req, res) => {
     try {
         const { courierId, createdAt, deliveredAt, deliveryAddress, qrKeyId, recipientId, retrievedAt, status, areaId, serialNumber } = req.body;
+
+        // Normalize serialNumber:
+        // - If serialNumber looks like a short seq (numeric <=8) and areaId provided, pad to 8 and prefix areaId -> final 10-digit serial
+        // - Else pad numeric serial to 10 digits
+        let finalSerial = null;
+        if (serialNumber !== undefined && serialNumber !== null) {
+            const sRaw = String(serialNumber).replace(/\D/g, '');
+            if (areaId && /^[0-9]{1,8}$/.test(sRaw)) {
+                const seq8 = sRaw.padStart(8, '0');
+                finalSerial = `${areaId}${seq8}`;
+            } else if (/^[0-9]+$/.test(sRaw)) {
+                finalSerial = sRaw.padStart(10, '0');
+            } else {
+                finalSerial = String(serialNumber);
+            }
+        }
+
         await db.collection('parcels').add({
             courierId,
             createdAt: createdAt === 'FIREBASE_TIMESTAMP' ? admin.firestore.FieldValue.serverTimestamp() : createdAt,
@@ -218,7 +251,7 @@ app.post('/api/parcels', async (req, res) => {
             retrievedAt,
             status,
             areaId,
-            serialNumber
+            serialNumber: finalSerial
         });
         res.json({ success: true });
     } catch (e) {
@@ -243,22 +276,21 @@ app.get('/api/boxes', async (req, res) => {
                     b.recentDeliveryCreatedAt = null;
                     return b;
                 }
-                // Try ordering by 'date' first
-                let parcelsSnap = await db.collection('parcels')
+                // Fetch parcels for this area without orderBy (avoids composite-index requirements),
+                // then sort in-memory by date or createdAt and pick the most recent one.
+                const parcelsSnap = await db.collection('parcels')
                     .where('areaId', '==', areaId)
-                    .orderBy('date', 'desc')
-                    .limit(1)
                     .get();
-                // If none found, try ordering by 'createdAt'
-                if (parcelsSnap.empty) {
-                    parcelsSnap = await db.collection('parcels')
-                        .where('areaId', '==', areaId)
-                        .orderBy('createdAt', 'desc')
-                        .limit(1)
-                        .get();
-                }
                 if (!parcelsSnap.empty) {
-                    const p = parcelsSnap.docs[0].data();
+                    const parcels = parcelsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                    parcels.sort((a, b) => {
+                        const ta = a.date || a.createdAt || null;
+                        const tb = b.date || b.createdAt || null;
+                        const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                        const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                        return vb - va;
+                    });
+                    const p = parcels[0];
                     b.recentDeliveryCreatedAt = p.createdAt || p.date || null;
                 } else {
                     b.recentDeliveryCreatedAt = null;
@@ -290,11 +322,12 @@ app.post('/api/boxes', async (req, res) => {
             const newSeq = lastSeq + 1;
             tx.set(counterRef, { lastSeq: newSeq }, { merge: true });
 
-            // serialNumber must be max 10 digits: areaCode (2 digits) + seq padded to 8 digits
-            const serial8 = newSeq.toString().padStart(8, '0');
-            const serialNumber = `${areaCode}${serial8}`; // areaCode + 8 digits => 10 digits total
-            // Document ID format: AA-00000001 (areaCode - seq padded to 8)
-            const docId = `${areaCode}-${newSeq.toString().padStart(8, '0')}`;
+            // serialNumber for boxes is the seq padded to 8 digits (e.g. '00000004').
+                const serial8 = newSeq.toString().padStart(8, '0');
+                // For boxes we store the serial as the 8-digit seq only.
+                const serialNumber = serial8; // '00000004'
+                // Document ID format: AA-00000001 (areaCode - seq padded to 8)
+                const docId = `${areaCode}-${serial8}`;
             const boxRef = db.collection('boxes').doc(docId);
             const data = {
                 areaCode,
@@ -320,9 +353,20 @@ app.post('/api/boxes', async (req, res) => {
 // Report: update status + description for all boxes matching an areaCode
 app.post('/api/boxes/report', async (req, res) => {
     try {
-        const { areaCode, status, description } = req.body || {};
-        if (!areaCode || !/^\d{2}$/.test(areaCode)) return res.status(400).json({ error: 'areaCode must be 2 digits' });
+        const { areaCode, status, description, id } = req.body || {};
         const boxesRef = db.collection('boxes');
+
+        // If an explicit box id is provided, update only that box
+        if (id) {
+            const ref = boxesRef.doc(id);
+            const doc = await ref.get();
+            if (!doc.exists) return res.status(404).json({ error: 'Box not found' });
+            await ref.update({ status: status || 'Normal', description: description || '' });
+            return res.json({ success: true, updated: 1 });
+        }
+
+        // Otherwise require areaCode and update all matching boxes
+        if (!areaCode || !/^\d{2}$/.test(areaCode)) return res.status(400).json({ error: 'areaCode must be 2 digits when no box id is provided' });
         const snap = await boxesRef.where('areaId', '==', areaCode).get();
         if (snap.empty) return res.json({ success: true, updated: 0 });
         const batch = db.batch();
@@ -342,7 +386,21 @@ app.post('/api/boxes/report', async (req, res) => {
 app.get('/api/parcels', async (req, res) => {
     try {
         const areaId = req.query.areaId;
+        const serialQuery = req.query.serial;
         let parcelsRef = db.collection('parcels');
+        // If serial query provided, normalize it to stored serial format
+        if (serialQuery) {
+            let targetSerial = String(serialQuery).replace(/\D/g, '');
+            if (areaId && /^[0-9]{1,8}$/.test(targetSerial)) {
+                targetSerial = `${areaId}${targetSerial.padStart(8,'0')}`;
+            } else {
+                targetSerial = targetSerial.padStart(10,'0');
+            }
+            const snap = await parcelsRef.where('serialNumber', '==', targetSerial).get();
+            const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            return res.json(data);
+        }
+
         if (areaId) {
             // Fetch parcels for this areaId without orderBy (avoids needing composite indexes), then sort in-memory
             const snap = await parcelsRef.where('areaId', '==', areaId).get();

@@ -47,11 +47,6 @@ Production deployment (Vercel)
 This repo is configured to deploy on Vercel with serverless functions and static hosting. Important notes:
 
 - Vercel uses `server/api/index.js` as the serverless handler (the Express `app` is exported from `server/src/index.js`).
-- Set these Environment Variables in the Vercel project settings (do not commit them):
-	- `PROJECT_ID`
-	- `CLIENT_EMAIL` (or `client_email`)
-	- `PRIVATE_KEY` (ensure this value contains actual newlines, not `\\n` sequences)
-	- Optional: `API_KEY`, `AUTH_DOMAIN`, `PUBLICKEY`, `DEBUG_ENV`
 
 To deploy:
 
@@ -72,10 +67,3 @@ Run server tests:
 ```powershell
 npm --prefix server test
 ```
-
-Security
-
-- Never commit `.env` or private keys. Use Vercel/environment provider secrets for production.
-
-If you want, I can add a small `DEPLOY.md` with exact screenshots/steps for Vercel or wire up GitHub Actions to run `npm --prefix server test` on push.
-

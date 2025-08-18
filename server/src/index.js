@@ -276,24 +276,79 @@ app.get('/api/boxes', async (req, res) => {
                     b.recentDeliveryCreatedAt = null;
                     return b;
                 }
-                // Fetch parcels for this area without orderBy (avoids composite-index requirements),
-                // then sort in-memory by date or createdAt and pick the most recent one.
-                const parcelsSnap = await db.collection('parcels')
-                    .where('areaId', '==', areaId)
-                    .get();
-                if (!parcelsSnap.empty) {
-                    const parcels = parcelsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-                    parcels.sort((a, b) => {
-                        const ta = a.date || a.createdAt || null;
-                        const tb = b.date || b.createdAt || null;
-                        const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
-                        const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
-                        return vb - va;
-                    });
-                    const p = parcels[0];
-                    b.recentDeliveryCreatedAt = p.createdAt || p.date || null;
-                } else {
+                // First try to find parcels matching the full box serial (areaId + box serial)
+                let found = false;
+                try {
+                    const serialPart = (b.serialNumber || b.serial || '') + '';
+                    let targetSerial = null;
+                    // if serialPart looks like 8 digits and areaId provided, prefix it
+                    const digits = String(serialPart).replace(/\D/g, '');
+                    if (digits.length === 8 && String(areaId).length > 0) {
+                        targetSerial = `${areaId}${digits}`; // 10-digit serial stored on parcels
+                    } else if (digits.length === 10) {
+                        targetSerial = digits;
+                    }
+
+                    if (targetSerial) {
+                        // Query parcels for this area and filter by numeric serial equality (ignore leading zeros)
+                        const seqDigits = digits.replace(/^0+/, '') || digits; // raw seq without leading zeros
+                        try {
+                            const pSnap = await db.collection('parcels').where('areaId', '==', areaId).get();
+                            if (!pSnap.empty) {
+                                const parcels = pSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                                // Filter to those whose serialNumber digits (without leading zeros) equal seqDigits
+                                const matches = parcels.filter(d => {
+                                    const ps = String(d.serialNumber || d.serial || '').replace(/\D/g, '');
+                                    const pnorm = ps.replace(/^0+/, '') || ps;
+                                    return pnorm === seqDigits;
+                                });
+                                if (matches.length) {
+                                    matches.sort((a, b) => {
+                                        const ta = a.date || a.createdAt || null;
+                                        const tb = b.date || b.createdAt || null;
+                                        const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                                        const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                                        return vb - va;
+                                    });
+                                    const p = matches[0];
+                                    b.recentDeliveryCreatedAt = p.createdAt || p.date || null;
+                                    found = true;
+                                }
+                            }
+                        } catch (err) {
+                            console.warn('box-specific numeric parcel lookup failed', err && err.message ? err.message : err);
+                        }
+                    }
+                } catch (e) {
+                    // non-fatal; continue to fallback
+                    console.warn('Failed box-specific parcel lookup', e && e.message ? e.message : e);
+                }
+
+                if (!found) {
+                    // No parcel matched the box serial -> do not fallback to area-level data
                     b.recentDeliveryCreatedAt = null;
+                }
+                // Also attempt to resolve box location from 'areas' collection using areaCode/areaId
+                try {
+                    const areasRef = db.collection('areas');
+                    let areaName = null;
+                    // try direct doc lookup by areaId (common pattern)
+                    const areaDoc = await areasRef.doc(String(areaId)).get();
+                    if (areaDoc.exists) {
+                        const ad = areaDoc.data();
+                        if (ad && ad.area) areaName = ad.area;
+                    }
+                    // fallback: query by field 'areaCode' if doc-id lookup didn't find anything
+                    if (!areaName) {
+                        const aSnap = await areasRef.where('areaCode', '==', String(areaId)).limit(1).get();
+                        if (!aSnap.empty) {
+                            const ad = aSnap.docs[0].data();
+                            if (ad && ad.area) areaName = ad.area;
+                        }
+                    }
+                    if (areaName) b.location = areaName;
+                } catch (e) {
+                    // non-fatal; leave location as-is
                 }
             } catch (e) {
                 // non-fatal: set null and continue
@@ -314,20 +369,31 @@ app.post('/api/boxes', async (req, res) => {
         const { areaCode } = req.body || {};
         if (!areaCode || !/^\d{2}$/.test(areaCode)) return res.status(400).json({ error: 'areaCode must be 2 digits' });
 
-        // Use a per-area counter document to atomically allocate a seq number
-        const counterRef = db.collection('counters').doc(`boxes_${areaCode}`);
+        // Allocate the lowest available seq for the area (fill gaps). Use a transaction
+        // so concurrent creators will retry and one will win.
         const result = await db.runTransaction(async (tx) => {
-            const counterDoc = await tx.get(counterRef);
-            const lastSeq = counterDoc.exists ? (counterDoc.data().lastSeq || 0) : 0;
-            const newSeq = lastSeq + 1;
-            tx.set(counterRef, { lastSeq: newSeq }, { merge: true });
+            const boxesQuery = db.collection('boxes').where('areaId', '==', areaCode);
+            const snap = await tx.get(boxesQuery);
+            const used = new Set();
+            snap.docs.forEach(d => {
+                const data = d.data() || {};
+                let seq = data.seq;
+                if (!seq) {
+                    // try parse from id like 'AA-00000004'
+                    const parts = (d.id || '').split('-');
+                    if (parts.length > 1) {
+                        const n = parseInt(parts[1], 10);
+                        if (!isNaN(n)) seq = n;
+                    }
+                }
+                if (seq && Number.isInteger(seq) && seq > 0) used.add(Number(seq));
+            });
+            // find lowest missing positive integer starting from 1
+            let newSeq = 1;
+            while (used.has(newSeq)) newSeq++;
 
-            // serialNumber for boxes is the seq padded to 8 digits (e.g. '00000004').
-                const serial8 = newSeq.toString().padStart(8, '0');
-                // For boxes we store the serial as the 8-digit seq only.
-                const serialNumber = serial8; // '00000004'
-                // Document ID format: AA-00000001 (areaCode - seq padded to 8)
-                const docId = `${areaCode}-${serial8}`;
+            const serial8 = newSeq.toString().padStart(8, '0');
+            const docId = `${areaCode}-${serial8}`;
             const boxRef = db.collection('boxes').doc(docId);
             const data = {
                 areaCode,
@@ -335,18 +401,33 @@ app.post('/api/boxes', async (req, res) => {
                 seq: newSeq,
                 status: 'Normal',
                 description: '',
-                serialNumber,
+                serialNumber: serial8,
                 createdAt: admin.firestore.FieldValue.serverTimestamp(),
                 type: 'SCB'
             };
             tx.set(boxRef, data);
-            return { id: boxRef.id, ...data };
+            return { id: docId, ...data };
         });
 
         res.json({ success: true, box: result });
     } catch (e) {
         console.error('Failed to create box:', e);
         res.status(500).json({ error: e.message });
+    }
+});
+
+// Create or update an area document. Body: { areaId: '12', area: 'Location name' }
+app.post('/api/areas', async (req, res) => {
+    try {
+        const { areaId, area } = req.body || {};
+        if (!areaId || !/^[0-9]{2}$/.test(String(areaId))) return res.status(400).json({ error: 'areaId must be 2 digits' });
+        if (!area || typeof area !== 'string' || !area.trim()) return res.status(400).json({ error: 'area (location) is required' });
+        const docRef = db.collection('areas').doc(String(areaId));
+        await docRef.set({ area: String(area).trim(), areaCode: String(areaId) }, { merge: true });
+        return res.json({ success: true, id: docRef.id });
+    } catch (e) {
+        console.error('Failed to create area:', e);
+        return res.status(500).json({ error: e.message });
     }
 });
 

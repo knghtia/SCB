@@ -6,39 +6,57 @@
   <title>History Page</title>
   <!-- Firebase SDKs removed. Using fetch API instead. -->
   <style>
-    body { font-family: Arial, sans-serif; padding: 24px; background: #f7f9fc; }
-    .nav { display:flex; gap:12px; margin-bottom: 16px; }
+    body { font-family: Inter, Arial, sans-serif; padding: 32px; background: linear-gradient(180deg,#f5f7fb,#eef4ff); }
+    .container { max-width: 940px; margin: 24px auto; }
+    .card { background: #ffffff; border-radius: 12px; padding: 18px; box-shadow: 0 8px 30px rgba(16,24,40,0.08); }
+    .nav { display:flex; gap:12px; margin-bottom: 12px; }
     button {
       padding: 8px 12px; border: none; border-radius: 8px;
-      cursor: pointer; font-weight: bold; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1);
+      cursor: pointer; font-weight: 600; background:#fff; box-shadow:0 1px 3px rgba(16,24,40,0.06);
     }
     .addbar { display:flex; gap:8px; margin-top: 8px; }
     input[type="text"] { flex:1; padding:8px; border-radius:8px; border:1px solid #ddd; }
-    table { border-collapse: collapse; width: 100%; margin-top: 16px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
-    th, td { border: 1px solid #eee; padding: 10px; text-align: left; }
-    th { background-color: #fafafa; }
+    table { border-collapse: separate; border-spacing: 0; width: 100%; margin-top: 12px; background: transparent; }
+    thead th { text-align: left; padding: 12px 14px; font-size: 13px; color: #344054; background: transparent; }
+    tbody td { padding: 10px 14px; font-size: 14px; color: #101828; border-bottom: 1px solid #f1f5f9; }
+    th:first-child, td:first-child { width: 220px; }
+    th:last-child, td:last-child { width: 180px; text-align: left; }
+    .table-wrap { overflow: hidden; border-radius: 10px; border: 1px solid #e6eefc; }
+    thead tr { background: linear-gradient(90deg,#ffffff,#fbfdff); }
     .empty { padding: 16px; color: #666; }
+  </style>
+
+  <style>
+    .badge { display:inline-block; padding:4px 10px; border-radius:6px; font-size:13px; color:#fff; font-weight:600; }
+    .badge-green { background:#28a745; }
+  </style>
+
+  <style>
+    .badge { display:inline-block; padding:4px 10px; border-radius:6px; font-size:13px; color:#fff; font-weight:600; }
+    .badge-green { background:#28a745; }
   </style>
 </head>
 <body>
-  <div class="nav">
-    <button onclick="window.location.href='/profile'">Back to Profile</button>
-    <button onclick="window.history.back()">Back</button>
-    <button onclick="logout()">Logout</button>
-  </div>
+  <div class="container">
+    <div class="card">
+      <div class="nav">
+        <button onclick="window.location.href='/profile'">Back to Profile</button>
+        <button onclick="logout()">Logout</button>
+      </div>
 
-  <h2>User History</h2>
-  <div class="addbar">
-    <input id="actionInput" type="text" placeholder="e.g., Updated profile / Booked appointment" />
-    <button onclick="addHistory()">+ Add</button>
-  </div>
+      <h2 style="margin-top:6px; margin-bottom:6px; font-weight:700; color:#0f172a;">User History</h2>
+      <!-- add UI removed - history is read-only in this view -->
 
-  <table id="historyTable">
-    <thead>
-      <tr><th>Date</th><th>Action</th></tr>
-    </thead>
-    <tbody><tr><td class="empty" colspan="2">Loading...</td></tr></tbody>
-  </table>
+      <div class="table-wrap">
+        <table id="historyTable">
+          <thead>
+            <tr><th>Date</th><th>Status</th><th>Key</th></tr>
+          </thead>
+          <tbody><tr><td class="empty" colspan="3">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 
   <script>
     // --- Replace Firebase logic with fetch API calls ---
@@ -55,7 +73,7 @@
           tbody.innerHTML = '<tr><td class="empty" colspan="2">No history yet.</td></tr>';
           return;
         }
-        const rows = data.map(d => {
+  const rows = data.map(d => {
           let dateObj;
           if (d.createdAt && d.createdAt.seconds) {
             dateObj = new Date(d.createdAt.seconds * 1000);
@@ -65,10 +83,15 @@
             dateObj = new Date();
           }
           const dateStr = dateObj.toLocaleString();
-          const deliveredBox = `<div style="background:#28a745;color:#fff;padding:4px 10px;border-radius:6px;display:inline-block;margin-top:4px;font-size:13px;">delivered</div>`;
           const areaId = d.areaId ? `<div style='margin-top:4px;font-size:13px;'>Area ID: ${d.areaId}</div>` : '';
-          const qrLink = d.qrKeyId ? `<div style='margin-top:4px;font-size:13px;'>QR: <a href='https://smart-courier-box.vercel.app/qr?c=${d.qrKeyId}' target='_blank'>${d.qrKeyId}</a></div>` : '';
-          return `<tr><td>${dateStr}</td><td>${d.action || ''}<br>${deliveredBox}${areaId}${qrLink}</td></tr>`;
+          const qrLink = d.qrKeyId ? `<a href='https://smart-courier-box.vercel.app/qr?c=${d.qrKeyId}' target='_blank'>${d.qrKeyId}</a>` : '';
+          const rawStatus = (d.action || d.status || '').toString();
+          const sNorm = rawStatus.trim().toLowerCase();
+          let statusHtml = rawStatus;
+          if (sNorm === 'good' || sNorm === 'delivered') {
+            statusHtml = `<span class="badge badge-green">Delivered</span>`;
+          }
+          return `<tr><td>${dateStr}</td><td>${statusHtml}${areaId}</td><td style="min-width:180px">${qrLink}</td></tr>`;
         });
         tbody.innerHTML = rows.join('');
       } catch (e) {
@@ -77,31 +100,31 @@
       }
     }
 
-    async function addHistory() {
-      const action = document.getElementById('actionInput').value.trim();
-      if (!action) return alert('Please enter an action');
-      try {
-        const res = await fetch(`/api/history/${uid}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action })
-        });
-        if (!res.ok) throw new Error('Failed to add history');
-        document.getElementById('actionInput').value = '';
-        await loadHistory();
-      } catch (e) {
-        console.error(e);
-        alert('Failed to add: ' + e.message);
-      }
-    }
+  // addHistory removed; history is read-only from this page
 
-    function logout() {
-      localStorage.removeItem('uid');
-      window.location.href = '/home';
+    async function logout() {
+      try {
+        if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
+          await firebase.auth().signOut();
+        }
+      } catch (e) {
+        console.warn('Firebase signOut failed or not available', e);
+      }
+  localStorage.removeItem('uid');
+  localStorage.removeItem('authToken');
+  try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
+  window.location.replace('/home');
     }
 
     // On page load, fetch history data
     window.addEventListener('DOMContentLoaded', loadHistory);
+
+    // If another tab signs out, redirect here as well
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'signedOutAt') {
+        window.location.replace('/home');
+      }
+    });
   </script>
 </body>
 </html>

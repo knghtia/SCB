@@ -290,15 +290,28 @@ function closeRegister() {
   loginModal.style.display = 'flex'; 
 }
 
-function logout() {
+async function logout() {
+  try {
+    if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
+      await firebase.auth().signOut();
+    }
+  } catch (e) {
+    console.warn('Firebase signOut failed or not available', e);
+  }
   localStorage.removeItem('authToken');
+  localStorage.removeItem('uid');
   updateUI(false);
 }
 
 function updateUI(loggedIn, userEmail = '') {
   signInBtn.style.display = loggedIn ? 'none' : 'inline-block'; 
   avatar.style.display = loggedIn ? 'inline-block' : 'none'; 
-  if (loggedIn) { document.getElementById("userEmailDisplay").textContent = userEmail; }
+  if (loggedIn) {
+    document.getElementById("userEmailDisplay").textContent = userEmail;
+  } else {
+    // clear any previously shown email when logged out
+    document.getElementById("userEmailDisplay").textContent = '';
+  }
 }
 document.getElementById('loginForm').onsubmit = async function (e) {
   e.preventDefault();
@@ -384,7 +397,15 @@ document.getElementById('registerForm').onsubmit = async function (e) {
 };
 
 const token = localStorage.getItem('authToken');
-if (token) updateUI(true, token);
+if (token) updateUI(true, token); else updateUI(false);
+
+// Listen for sign-out events from other tabs/windows
+window.addEventListener('storage', (e) => {
+  if (e.key === 'signedOutAt') {
+    // Clear UI when another tab signs out
+    updateUI(false);
+  }
+});
 
 
   </script>

@@ -54,7 +54,6 @@ function updateSystemState(newState) {
       resetBtn.disabled = true;
       qrGenerator.style.display = "none";
       boxImage.src = "images/unlocked.png";
-      lockSound.play();
       break;
     case SystemState.SCANNING_EMAIL:
       statusIndicator.className = "status-indicator status-scanning";
@@ -72,6 +71,8 @@ function updateSystemState(newState) {
       scanPickupBtn.disabled = false;
       qrGenerator.style.display = "block";
       boxImage.src = "images/locked.png";
+      lockSound.play();
+
       break;
     case SystemState.SCANNING_PICKUP_CODE:
       statusIndicator.className = "status-indicator status-scanning";

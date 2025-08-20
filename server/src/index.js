@@ -158,7 +158,35 @@ app.get('/api/history/:email', async (req, res) => {
         if (snap.empty) return res.json([]);
         const uid = snap.docs[0].id;
         const parcelsSnap = await db.collection('parcels').where('recipientId', '==', uid).get();
-        const data = parcelsSnap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        const parcels = parcelsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        // Enrich parcels with area name (from areas collection) and ensure serialNumber field is present
+        const areasRef = db.collection('areas');
+        const data = await Promise.all(parcels.map(async (p) => {
+            let areaName = null;
+            try {
+                if (p.areaId) {
+                    const areaDoc = await areasRef.doc(String(p.areaId)).get();
+                    if (areaDoc.exists) {
+                        const ad = areaDoc.data();
+                        if (ad && ad.area) areaName = ad.area;
+                    }
+                    if (!areaName) {
+                        const aSnap = await areasRef.where('areaCode', '==', String(p.areaId)).limit(1).get();
+                        if (!aSnap.empty) {
+                            const ad = aSnap.docs[0].data();
+                            if (ad && ad.area) areaName = ad.area;
+                        }
+                    }
+                }
+            } catch (e) {
+                // ignore enrichment errors
+            }
+            return {
+                ...p,
+                areaName: areaName || null,
+                serialNumber: p.serialNumber || p.serial || null
+            };
+        }));
         res.json(data);
     } catch (e) {
         res.status(500).json({ error: e.message });

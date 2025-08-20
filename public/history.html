@@ -50,9 +50,9 @@
       <div class="table-wrap">
         <table id="historyTable">
           <thead>
-            <tr><th>Date</th><th>Status</th><th>Key</th></tr>
+            <tr><th>Delivery Date</th><th>Status</th><th>Location</th><th>SCB Serial #</th><th>Key</th></tr>
           </thead>
-          <tbody><tr><td class="empty" colspan="3">Loading...</td></tr></tbody>
+          <tbody><tr><td class="empty" colspan="5">Loading...</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -62,28 +62,57 @@
     // --- Replace Firebase logic with fetch API calls ---
     const uid = localStorage.getItem('uid');
 
+    function tsToMs(ts) {
+      if (!ts) return null;
+      try {
+        if (typeof ts === 'object') {
+          if (ts.seconds) return ts.seconds * 1000 + (ts.nanoseconds ? Math.floor(ts.nanoseconds/1000000) : 0);
+          if (ts._seconds) return ts._seconds * 1000 + (ts._nanoseconds ? Math.floor(ts._nanoseconds/1000000) : 0);
+          const d = new Date(ts);
+          if (!isNaN(d.getTime())) return d.getTime();
+        }
+        if (typeof ts === 'number') {
+          if (ts > 1e12) return ts; // ms
+          return ts * 1000; // seconds
+        }
+        if (typeof ts === 'string') {
+          const n = Number(ts);
+          if (!isNaN(n)) return n > 1e12 ? n : n * 1000;
+          const d = Date.parse(ts);
+          if (!isNaN(d)) return d;
+        }
+      } catch (e) {}
+      return null;
+    }
+
     async function loadHistory() {
-      const tbody = document.querySelector('#historyTable tbody');
-      tbody.innerHTML = '<tr><td class="empty" colspan="2">Loading...</td></tr>';
+  const tbody = document.querySelector('#historyTable tbody');
+  tbody.innerHTML = '<tr><td class="empty" colspan="5">Loading...</td></tr>';
       try {
         const res = await fetch(`/api/history/${uid}`);
         if (!res.ok) throw new Error('Failed to fetch history');
         const data = await res.json();
         if (!data.length) {
-          tbody.innerHTML = '<tr><td class="empty" colspan="2">No history yet.</td></tr>';
+          tbody.innerHTML = '<tr><td class="empty" colspan="5">No history yet.</td></tr>';
           return;
         }
   const rows = data.map(d => {
-          let dateObj;
-          if (d.createdAt && d.createdAt.seconds) {
-            dateObj = new Date(d.createdAt.seconds * 1000);
-          } else if (d.date && d.date.seconds) {
-            dateObj = new Date(d.date.seconds * 1000);
-          } else {
-            dateObj = new Date();
+          // Prefer createdAt from parcels; fallback to date field; robustly parse timestamps
+          const ms = tsToMs(d.createdAt) || tsToMs(d.date) || Date.now();
+          const dateStr = new Date(ms).toLocaleString();
+          const areaLoc = d.areaName ? `<div style='margin-top:4px;font-size:13px;'>${d.areaName}</div>` : (d.areaId ? `<div style='margin-top:4px;font-size:13px;'>Area ID: ${d.areaId}</div>` : '');
+          // Normalize serial for display: extract digits; if >=8 digits take last 8; else pad to 8 with leading zeros
+          let serialDisplay = '';
+          if (d.serialNumber) {
+            const digits = String(d.serialNumber).replace(/\D/g, '');
+            if (digits.length >= 8) {
+              serialDisplay = digits.slice(-8);
+            } else {
+              serialDisplay = digits.padStart(8, '0');
+            }
+            serialDisplay = `<div style='margin-top:4px;font-size:13px;'>${serialDisplay}</div>`;
           }
-          const dateStr = dateObj.toLocaleString();
-          const areaId = d.areaId ? `<div style='margin-top:4px;font-size:13px;'>Area ID: ${d.areaId}</div>` : '';
+          const serial = serialDisplay;
           const qrLink = d.qrKeyId ? `<a href='https://smart-courier-box.vercel.app/qr?c=${d.qrKeyId}' target='_blank'>${d.qrKeyId}</a>` : '';
           const rawStatus = (d.action || d.status || '').toString();
           const sNorm = rawStatus.trim().toLowerCase();
@@ -91,12 +120,12 @@
           if (sNorm === 'good' || sNorm === 'delivered') {
             statusHtml = `<span class="badge badge-green">Delivered</span>`;
           }
-          return `<tr><td>${dateStr}</td><td>${statusHtml}${areaId}</td><td style="min-width:180px">${qrLink}</td></tr>`;
+          return `<tr><td>${dateStr}</td><td>${statusHtml}</td><td>${areaLoc}</td><td>${serial}</td><td style="min-width:180px">${qrLink}</td></tr>`;
         });
         tbody.innerHTML = rows.join('');
       } catch (e) {
         console.error(e);
-        tbody.innerHTML = `<tr><td class="empty" colspan="2">Failed to load: ${e.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td class="empty" colspan="5">Failed to load: ${e.message}</td></tr>`;
       }
     }
 

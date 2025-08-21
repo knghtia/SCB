@@ -14,15 +14,10 @@ For AI assistants and contributors: see `docs/SCB-AI-PROMPT.md` for the consolid
 ## Team Members
 
 Riley Baxter
-
 Xu Zhang
-
 Peiyuan Li
-
 Troy Meredith
-
 Marlon Gao
-
 Jiahe Teng
 
 ## Repository layout
@@ -80,6 +75,30 @@ npm --prefix server run dev
 ```
 
 The server serves static content from the repo-root `public/` directory and exposes API endpoints under `/api` and a health endpoint at `/health`.
+
+## Simulator (sim/)
+
+Run the delivery box simulator (static site under `sim/public`) and open the UI:
+
+1) Start from the repo root (runs in the `sim` folder):
+
+```zsh
+npm --prefix sim start
+```
+
+2) Open the printed URL and navigate to `/sim.html` (e.g., `http://localhost:3000/sim.html`).
+
+If the default port is busy, use an explicit port:
+
+```zsh
+npx http-server sim/public -p 5500
+# or
+npx serve sim/public -l 5500
+```
+
+Notes:
+- Use Chrome/Edge and allow camera access for QR scanning (localhost is permitted for getUserMedia).
+- The simulator page is `sim/public/sim.html`; assets and sounds load from the same folder.
 
 ## Authentication and roles
 

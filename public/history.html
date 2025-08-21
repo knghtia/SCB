@@ -92,6 +92,12 @@
         const res = await fetch(`/api/history/${uid}`);
         if (!res.ok) throw new Error('Failed to fetch history');
         const data = await res.json();
+        // sort by createdAt (or date) descending so most recent deliveries appear first
+        data.sort((a,b) => {
+          const ta = tsToMs(a.createdAt) || tsToMs(a.date) || 0;
+          const tb = tsToMs(b.createdAt) || tsToMs(b.date) || 0;
+          return tb - ta;
+        });
         if (!data.length) {
           tbody.innerHTML = '<tr><td class="empty" colspan="5">No history yet.</td></tr>';
           return;

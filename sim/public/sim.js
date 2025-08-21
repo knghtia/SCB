@@ -6,6 +6,9 @@ const SystemState = {
   OPENED: 'opened'
 };
 
+const areaID = "00";
+const serID = 4;
+
 let currentState = SystemState.READY;
 let generatedCode = null;
 let html5QrcodeScanner = null;
@@ -98,7 +101,7 @@ async function onScanSuccess(decodedText) {
   if (currentState === SystemState.SCANNING_EMAIL) {
     if (isValidEmail(decodedText)) {
       generatedCode = generatePickupCode();
-      QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?e=" + decodedText + "&c=" + btoa(generatedCode), {
+      QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?e=" + decodedText + "&c=" + btoa(generatedCode) + "&a=" + btoa(areaID) + "&s=" + btoa(serID), {
         width: 180, margin: 2
       });
       updateSystemState(SystemState.CODE_GENERATED);

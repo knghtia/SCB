@@ -25,6 +25,8 @@
     thead tr { background: linear-gradient(90deg,#ffffff,#fbfdff); }
     .empty { padding: 16px; color: #666; }
   </style>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
 
   <style>
     .badge { display:inline-block; padding:4px 10px; border-radius:6px; font-size:13px; color:#fff; font-weight:600; }
@@ -37,6 +39,7 @@
   </style>
 </head>
 <body>
+  <script src="/js/nav.js"></script>
   <div class="container">
     <div class="card">
       <div class="nav">
@@ -58,8 +61,60 @@
     </div>
   </div>
 
+  <script src="/js/auth.js"></script>
   <script>
-    // --- Replace Firebase logic with fetch API calls ---
+    document.addEventListener('DOMContentLoaded', async () => {
+      const ok = await Auth.requireAuth({ timeoutMs: 8000 });
+      if (!ok) return;
+      try { sessionStorage.removeItem('pendingReturn'); } catch {}
+    });
+  </script>
+
+  <script>
+    // Initialize Firebase client if not already
+    (async () => {
+      if (!(window.firebase && firebase.apps && firebase.apps.length)) {
+        try {
+          const cfgRes = await fetch('/api/firebase-config');
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json();
+            if (!firebase.apps.length) firebase.initializeApp(cfg);
+          }
+        } catch (e) {}
+      }
+    })();
+
+    async function getIdToken() {
+      try {
+        if (!(window.firebase && firebase.apps && firebase.apps.length)) {
+          try {
+            const cfgRes = await fetch('/api/firebase-config');
+            if (cfgRes.ok) {
+              const cfg = await cfgRes.json();
+              if (!firebase.apps.length) firebase.initializeApp(cfg);
+            }
+          } catch (e) {}
+        }
+        let u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+        if (u) return await u.getIdToken();
+        return await new Promise((resolve) => {
+          let settled = false;
+          const to = setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 2500);
+          if (!(window.firebase && firebase.auth)) return resolve(null);
+          const unsub = firebase.auth().onAuthStateChanged(async (user) => {
+            if (settled) return;
+            if (user) {
+              try { const t = await user.getIdToken(); resolve(t); }
+              catch { resolve(null); }
+            } else {
+              resolve(null);
+            }
+            settled = true; clearTimeout(to); if (typeof unsub === 'function') unsub();
+          });
+        });
+      } catch { return null; }
+    }
+
     const uid = localStorage.getItem('uid');
 
     function tsToMs(ts) {
@@ -85,13 +140,21 @@
       return null;
     }
 
-    async function loadHistory() {
+  async function loadHistory() {
   const tbody = document.querySelector('#historyTable tbody');
   tbody.innerHTML = '<tr><td class="empty" colspan="5">Loading...</td></tr>';
       try {
-        const res = await fetch(`/api/history/${uid}`);
+    const token = await getIdToken();
+    if (!token) {
+      try { sessionStorage.setItem('pendingReturn', JSON.stringify({ path: location.pathname + location.search + location.hash, at: Date.now() })); } catch {}
+      const back = encodeURIComponent(location.pathname + location.search + location.hash);
+      window.location.replace(`/home?redirect=${back}`);
+      return;
+    }
+    const res = await fetch(`/api/history/${uid}` , { headers: { 'Authorization': `Bearer ${token}` } });
         if (!res.ok) throw new Error('Failed to fetch history');
-        const data = await res.json();
+  const data = await res.json();
+  try { sessionStorage.removeItem('pendingReturn'); } catch {}
         // sort by createdAt (or date) descending so most recent deliveries appear first
         data.sort((a,b) => {
           const ta = tsToMs(a.createdAt) || tsToMs(a.date) || 0;
@@ -138,13 +201,7 @@
   // addHistory removed; history is read-only from this page
 
     async function logout() {
-      try {
-        if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
-          await firebase.auth().signOut();
-        }
-      } catch (e) {
-        console.warn('Firebase signOut failed or not available', e);
-      }
+      try { await firebase.auth().signOut(); } catch (e) { console.warn('Firebase signOut failed or not available', e); }
   localStorage.removeItem('uid');
   localStorage.removeItem('authToken');
   try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}

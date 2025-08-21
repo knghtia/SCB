@@ -6,6 +6,7 @@
   <title>Email Request</title>
 </head>
 <body>
+  <script src="/js/nav.js"></script>
   <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh;">
     <p style="font-size: 1.5rem; margin-bottom: 1.5rem;" id="message">Processing your request...</p>
     <a href="./home" style="padding: 0.75rem 1.5rem; background-color: #3599dc; color: #fff; border: none; border-radius: 4px; font-size: 1rem; margin-bottom: 1rem; cursor: pointer;">
@@ -15,7 +16,18 @@
 
   <!-- Load EmailJS browser SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
+  <script src="/js/auth.js"></script>
   
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      const ok = await Auth.requireAuth({ timeoutMs: 8000 });
+      if (!ok) return;
+      try { sessionStorage.removeItem('pendingReturn'); } catch {}
+    });
+  </script>
+
   <script>
     (async function(e){
       try{
@@ -26,6 +38,15 @@
 
         const result = await res.json();
         emailjs.init(result.key);
+
+        // Initialize Firebase and wait for sign-in state; require a logged-in admin/courier context in practice
+        try {
+          const cfgRes = await fetch('/api/firebase-config');
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json();
+            if (!firebase.apps.length) firebase.initializeApp(cfg);
+          }
+        } catch (e) {}
 
         sendEmail();
 
@@ -69,8 +90,17 @@
 
       // --- Post parcel data to database ---
       try {
+        // Get auth token or redirect to sign-in with return
+        const user = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+        if (!user) {
+          const back = encodeURIComponent(location.pathname + location.search + location.hash);
+          window.location.replace(`/home?redirect=${back}`);
+          return;
+        }
+        const token = await user.getIdToken();
+
         // Get recipient UID by email
-        const profileRes = await fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
+        const profileRes = await fetch(`/api/profile/${encodeURIComponent(atob(email))}`, { headers: { 'Authorization': `Bearer ${token}` } });
         const profile = await profileRes.json();
         const recipientId = profile.uid || null;
 
@@ -91,7 +121,7 @@
         // Post to /api/parcels
         const res = await fetch('/api/parcels', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
           body: JSON.stringify(parcelData)
         });
         if (!res.ok) {

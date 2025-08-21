@@ -37,6 +37,7 @@
   </style>
 </head>
 <body>
+  <script src="/js/nav.js"></script>
   <div class="profile-box">
     <h2>Profile</h2>
 
@@ -85,18 +86,94 @@
     </div>
   </div>
 
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+  <script src="/js/auth.js"></script>
   <script>
-    // --- Replace Firebase logic with fetch API calls ---
-  // Helper to read current user id/email from storage (keeps value fresh after logout)
-  function getUserEmail() {
-    return localStorage.getItem('uid') || 'demo-email';
-  }
+    // Initialize Firebase client SDK (loaded on home page). If needed here, fetch config too.
+    let __firebaseReadyProfile;
+    async function initFirebaseOnceProfile() {
+      if (__firebaseReadyProfile) return __firebaseReadyProfile;
+      __firebaseReadyProfile = (async () => {
+        if (window.firebase && firebase.apps && firebase.apps.length) return;
+        try {
+          const cfgRes = await fetch('/api/firebase-config');
+          if (cfgRes.ok) {
+            const cfg = await cfgRes.json();
+            if (!firebase.apps.length) firebase.initializeApp(cfg);
+          }
+  } catch (e) { /* ignore */ }
+      })();
+      return __firebaseReadyProfile;
+    }
 
-  async function loadProfileFromServer() {
+    async function getIdToken() {
       try {
-    const res = await fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`);
-        if (!res.ok) throw new Error('Failed to fetch profile');
-        const data = await res.json();
+        await initFirebaseOnceProfile();
+        let user = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+        if (user) return await user.getIdToken();
+        // wait longer for auth rehydration (up to 8s)
+        return await new Promise((resolve) => {
+          let settled = false;
+          const to = setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 8000);
+          if (!(window.firebase && firebase.auth)) return resolve(null);
+          const unsub = firebase.auth().onAuthStateChanged(async (u) => {
+            if (settled) return;
+            if (u) {
+              try { const t = await u.getIdToken(); resolve(t); }
+              catch { resolve(null); }
+            } else {
+              resolve(null);
+            }
+            settled = true; clearTimeout(to); if (typeof unsub === 'function') unsub();
+          });
+        });
+      } catch { return null; }
+    }
+
+    function canRedirectToHome() {
+      try {
+        const raw = sessionStorage.getItem('redirectLock');
+        const now = Date.now();
+        if (raw) {
+          const ts = parseInt(raw, 10);
+          if (!isNaN(ts) && now - ts < 10000) return false; // locked for 10s
+        }
+        sessionStorage.setItem('redirectLock', String(now));
+      } catch {}
+      return true;
+    }
+
+    function getUserEmail() {
+      const u = (window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+      const e = u ? (u.email || '') : '';
+      return e ? String(e).toLowerCase() : e;
+    }
+
+    async function loadProfileFromServer() {
+      try {
+  const token = await getIdToken();
+        if (!token) {
+          const auth = (window.firebase && firebase.auth) ? firebase.auth() : null;
+          const u = auth ? auth.currentUser : null;
+          if (u === null && canRedirectToHome()) {
+          try { sessionStorage.setItem('pendingReturn', JSON.stringify({ path: location.pathname + location.search + location.hash, at: Date.now() })); } catch {}
+          const back = encodeURIComponent(location.pathname + location.search + location.hash);
+          window.location.replace(`/home?redirect=${back}`);
+          return;
+          }
+          // if user exists but token not yet available, stay and retry on next UI action
+        }
+        const res = await fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          let msg = 'Failed to fetch profile';
+          try { const j = await res.json(); if (j && j.error) msg = j.error; } catch {}
+          throw new Error(msg);
+        }
+  const data = await res.json();
+  try { sessionStorage.removeItem('pendingReturn'); } catch {}
           // Show admin button if the server reports role === 'admin'
           if (data && data.role === 'admin') {
             const btn = document.getElementById('adminButton');
@@ -124,12 +201,18 @@
         notifications: notifSelect.value === 'enabled'
       };
       try {
-    const res = await fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
+        const token = await getIdToken();
+        if (!token) { alert('Please sign in again'); window.location.replace('/home'); return; }
+        const res = await fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
           body: JSON.stringify(info)
         });
-        if (!res.ok) throw new Error('Save failed');
+        if (!res.ok) {
+          let msg = 'Save failed';
+          try { const j = await res.json(); if (j && (j.error || j.details)) msg = (j.error + (j.details ? ` (${JSON.stringify(j.details)})` : '')); } catch {}
+          throw new Error(msg);
+        }
         alert('Profile saved successfully.');
       } catch (e) {
         console.error('Save failed:', e);
@@ -138,27 +221,16 @@
     }
 
     async function logout() {
-      try {
-        if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
-          await firebase.auth().signOut();
-        }
-      } catch (e) {
-        console.warn('Firebase signOut failed or not available', e);
-      }
-      // Optionally clear session/cookie/localStorage and redirect
-      // Clear both uid and authToken so other pages don't think user is signed in
-  localStorage.removeItem('uid');
-  localStorage.removeItem('authToken');
-  // Notify other open tabs/pages that a sign-out occurred
-  try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) { /* ignore */ }
-  const btn = document.getElementById('adminButton');
-  if (btn) btn.style.display = 'none';
-  // Use replace so back button won't navigate back to an authenticated page
-  window.location.replace('/home');
+      try { await firebase.auth().signOut(); } catch (e) { console.warn('SignOut failed', e); }
+      localStorage.removeItem('uid');
+      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
+      const btn = document.getElementById('adminButton');
+      if (btn) btn.style.display = 'none';
+      window.location.replace('/home');
     }
 
     // On page load, fetch profile data
-    window.addEventListener('DOMContentLoaded', loadProfileFromServer);
+  window.addEventListener('DOMContentLoaded', loadProfileFromServer);
   </script>
 </body>
 </html>

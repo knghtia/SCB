@@ -1,6 +1,4 @@
 require('dotenv').config();
-const firebase = require('firebase/compat/app');
-require('firebase/compat/auth');
 const express = require('express');
 const app = express();
 const path = require('path');
@@ -10,35 +8,38 @@ const QRCode = require('qrcode');
 
 // --- Firebase Admin SDK (centralized) ---
 const admin = require('./config/firebaseAdmin');
+const { verifyAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 const db = admin.firestore();
-
-const firebaseConfig = {
-    apiKey: process.env.API_KEY,
-    authDomain: process.env.AUTH_DOMAIN,
-    projectId: process.env.PROJECT_ID,
-    storageBucket: process.env.STORAGE_BUCKET,
-    messagingSenderId: process.env.MESSAGING_SENDER_ID,
-    appId: process.env.APP_ID,
-    measurementId: process.env.MEASUREMENT_ID
-};
-let auth = null;
-if (process.env.NODE_ENV !== 'test') {
-    if (!firebase.apps.length) {
-        firebase.initializeApp(firebaseConfig);
-    }
-    auth = firebase.auth();
-} else {
-    // Minimal mock auth for tests (not used by health endpoint)
-    auth = {
-        createUserWithEmailAndPassword: async () => ({}),
-        signInWithEmailAndPassword: async () => ({}),
-        signOut: async () => ({})
-    };
-}
+// Safe server timestamp helper (works even when admin FieldValue is unavailable in dev)
+const serverTimestamp = () => (
+    admin && admin.firestore && admin.firestore.FieldValue && typeof admin.firestore.FieldValue.serverTimestamp === 'function'
+        ? admin.firestore.FieldValue.serverTimestamp()
+        : new Date().toISOString()
+);
 
 const port = process.env.PORT || 8080;
 
 app.use(express.json());
+
+// Minimal CORS with optional allowlist via CORS_ORIGINS (comma separated)
+const allowedOrigins = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+app.use((req, res, next) => {
+    const origin = req.get('origin');
+    if (origin && (allowedOrigins.length === 0 || allowedOrigins.includes(origin))) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
+        res.setHeader('Access-Control-Allow-Headers', 'X-Requested-With,Content-Type,Authorization');
+        if (allowedOrigins.includes(origin)) {
+            res.setHeader('Access-Control-Allow-Credentials', 'true');
+        }
+    }
+    if (req.method === 'OPTIONS') return res.sendStatus(200);
+    next();
+});
 
 // Resolve public directory robustly (several possible locations depending on how server is started)
 const fs = require('fs');
@@ -96,16 +97,30 @@ app.get('/health', (req, res) => {
     res.json({ status: 'ok', uptime: process.uptime() });
 });
 
+// Expose client-safe Firebase config to initialize Firebase SDK on the web
+app.get('/api/firebase-config', (req, res) => {
+    res.json({
+        apiKey: process.env.API_KEY,
+        authDomain: process.env.AUTH_DOMAIN,
+        projectId: process.env.PROJECT_ID,
+        storageBucket: process.env.STORAGE_BUCKET,
+        messagingSenderId: process.env.MESSAGING_SENDER_ID,
+        appId: process.env.APP_ID,
+        measurementId: process.env.MEASUREMENT_ID
+    });
+});
+
 app.post("/api/email-key", (req, res) =>{
     res.json({key: process.env.PUBLICKEY});
 });
 
 
 // Get user profile by email
-app.get('/api/profile/:email', async (req, res) => {
+app.get('/api/profile/:email', verifyAuth, requireSelfOrAdmin(req => req.params.email), async (req, res) => {
     try {
-        const usersRef = db.collection('users');
-        const snap = await usersRef.where('email', '==', req.params.email).get();
+    const targetEmail = String(req.params.email || '').toLowerCase();
+    const usersRef = db.collection('users');
+    const snap = await usersRef.where('email', '==', targetEmail).get();
         if (snap.empty) return res.json({});
         const userDoc = snap.docs[0];
         const uid = userDoc.id;
@@ -118,7 +133,7 @@ app.get('/api/profile/:email', async (req, res) => {
 });
 
 // Delete a box by document ID
-app.delete('/api/boxes/:id', async (req, res) => {
+app.delete('/api/boxes/:id', verifyAuth, requireRole('admin'), async (req, res) => {
     try {
         const id = req.params.id;
         if (!id) return res.status(400).json({ error: 'Missing box id' });
@@ -134,16 +149,57 @@ app.delete('/api/boxes/:id', async (req, res) => {
 });
 
 // Update user profile by email (find UID first)
-app.post('/api/profile/:email', async (req, res) => {
+app.post('/api/profile/:email', verifyAuth, requireSelfOrAdmin(req => req.params.email), async (req, res) => {
     try {
+        const targetEmail = String(req.params.email || '').toLowerCase();
+        const callerEmail = (req.user && req.user.email) ? String(req.user.email).toLowerCase() : null;
+        if (!targetEmail) return res.status(400).json({ error: 'Invalid email' });
         const usersRef = db.collection('users');
-        const snap = await usersRef.where('email', '==', req.params.email).get();
-        if (snap.empty) return res.status(404).json({ error: 'User not found' });
-        const uid = snap.docs[0].id;
-        await db.collection('users').doc(uid).set({
+        const snap = await usersRef.where('email', '==', targetEmail).get();
+
+        let uidToWrite = null;
+        if (!snap.empty) {
+            uidToWrite = snap.docs[0].id;
+        } else {
+            const isAdmin = req.user && req.user.role === 'admin';
+            const callerUid = req.user && req.user.uid;
+            // Prefer writing under the caller UID for self writes (and also allow admin writing under own uid if targeting self)
+            if (callerUid && callerEmail === targetEmail) {
+                uidToWrite = callerUid;
+            } else if (isAdmin && admin && admin.auth && typeof admin.auth === 'function') {
+                try {
+                    const authUser = await admin.auth().getUserByEmail(targetEmail);
+                    if (authUser && authUser.uid) uidToWrite = authUser.uid;
+                } catch (err) {
+                    // log once for diagnostics in dev
+                    console.warn('admin.getUserByEmail failed for', targetEmail, err && err.message ? err.message : err);
+                }
+            } else if (!isAdmin && callerUid) {
+                // Fallback: for non-admin with no matching targetEmail (should be prevented by middleware), still allow under caller uid
+                uidToWrite = callerUid;
+            }
+        }
+
+        if (!uidToWrite) {
+            const reason = {
+                targetEmail,
+                callerEmail,
+                hasCallerUid: !!(req.user && req.user.uid),
+                isAdmin: !!(req.user && req.user.role === 'admin')
+            };
+            console.warn('Profile upsert 404', reason);
+            return res.status(404).json({ error: 'User not found for email', details: reason });
+        }
+
+        const payload = {
             ...req.body,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
+            email: targetEmail,
+            updatedAt: serverTimestamp()
+        };
+        // If first time (no doc existed), also set createdAt
+        if (snap.empty) payload.createdAt = serverTimestamp();
+
+        await db.collection('users').doc(uidToWrite).set(payload, { merge: true });
         res.json({ success: true });
     } catch (e) {
         res.status(500).json({ error: e.message });
@@ -151,7 +207,7 @@ app.post('/api/profile/:email', async (req, res) => {
 });
 
 // Get user history by email (find UID first, use 'parcels' collection)
-app.get('/api/history/:email', async (req, res) => {
+app.get('/api/history/:email', verifyAuth, requireSelfOrAdmin(req => req.params.email), async (req, res) => {
     try {
         const usersRef = db.collection('users');
         const snap = await usersRef.where('email', '==', req.params.email).get();
@@ -194,7 +250,7 @@ app.get('/api/history/:email', async (req, res) => {
 });
 
 // Add history entry by email (find UID first, add to 'parcels' collection)
-app.post('/api/history/:email', async (req, res) => {
+app.post('/api/history/:email', verifyAuth, requireSelfOrAdmin(req => req.params.email), async (req, res) => {
     try {
         const usersRef = db.collection('users');
         const snap = await usersRef.where('email', '==', req.params.email).get();
@@ -203,7 +259,7 @@ app.post('/api/history/:email', async (req, res) => {
         await db.collection('parcels').add({
             ...req.body,
             recipientId: uid,
-            date: admin.firestore.FieldValue.serverTimestamp()
+            date: serverTimestamp()
         });
         res.json({ success: true });
     } catch (e) {
@@ -212,11 +268,11 @@ app.post('/api/history/:email', async (req, res) => {
 });
 
 // Update user profile by uid
-app.post('/api/profile/:uid', async (req, res) => {
+app.post('/api/profile/:uid', verifyAuth, requireSelfOrAdmin(req => req.params.uid), async (req, res) => {
     try {
         await db.collection('users').doc(req.params.uid).set({
             ...req.body,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            updatedAt: serverTimestamp()
         }, { merge: true });
         res.json({ success: true });
     } catch (e) {
@@ -225,7 +281,7 @@ app.post('/api/profile/:uid', async (req, res) => {
 });
 
 // Get user history by uid
-app.get('/api/history/:uid', async (req, res) => {
+app.get('/api/history/:uid', verifyAuth, requireSelfOrAdmin(req => req.params.uid), async (req, res) => {
     try {
         const snap = await db.collection('users').doc(req.params.uid).collection('history').orderBy('date', 'desc').get();
         const data = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
@@ -236,11 +292,11 @@ app.get('/api/history/:uid', async (req, res) => {
 });
 
 // Add history entry by uid
-app.post('/api/history/:uid', async (req, res) => {
+app.post('/api/history/:uid', verifyAuth, requireSelfOrAdmin(req => req.params.uid), async (req, res) => {
     try {
         await db.collection('users').doc(req.params.uid).collection('history').add({
             action: req.body.action,
-            date: admin.firestore.FieldValue.serverTimestamp()
+            date: serverTimestamp()
         });
         res.json({ success: true });
     } catch (e) {
@@ -249,7 +305,7 @@ app.post('/api/history/:uid', async (req, res) => {
 });
 
 // Add new parcel to 'parcels' collection
-app.post('/api/parcels', async (req, res) => {
+app.post('/api/parcels', verifyAuth, async (req, res) => {
     try {
         const { courierId, createdAt, deliveredAt, deliveryAddress, qrKeyId, recipientId, retrievedAt, status, areaId, serialNumber } = req.body;
 
@@ -271,8 +327,8 @@ app.post('/api/parcels', async (req, res) => {
 
         await db.collection('parcels').add({
             courierId,
-            createdAt: createdAt === 'FIREBASE_TIMESTAMP' ? admin.firestore.FieldValue.serverTimestamp() : createdAt,
-            deliveredAt: deliveredAt === 'FIREBASE_TIMESTAMP' ? admin.firestore.FieldValue.serverTimestamp() : deliveredAt,
+            createdAt: createdAt === 'FIREBASE_TIMESTAMP' ? serverTimestamp() : createdAt,
+            deliveredAt: deliveredAt === 'FIREBASE_TIMESTAMP' ? serverTimestamp() : deliveredAt,
             deliveryAddress,
             qrKeyId,
             recipientId,
@@ -288,7 +344,7 @@ app.post('/api/parcels', async (req, res) => {
 });
 
 // Get boxes (defaults to type 'SCB')
-app.get('/api/boxes', async (req, res) => {
+app.get('/api/boxes', verifyAuth, async (req, res) => {
     try {
         const boxesRef = db.collection('boxes');
         const filterType = req.query.type || 'SCB';
@@ -392,7 +448,7 @@ app.get('/api/boxes', async (req, res) => {
 });
 
 // Create a new box for an area code. Body: { areaCode: '12' }
-app.post('/api/boxes', async (req, res) => {
+app.post('/api/boxes', verifyAuth, requireRole('admin'), async (req, res) => {
     try {
         const { areaCode } = req.body || {};
         if (!areaCode || !/^\d{2}$/.test(areaCode)) return res.status(400).json({ error: 'areaCode must be 2 digits' });
@@ -445,7 +501,7 @@ app.post('/api/boxes', async (req, res) => {
 });
 
 // Create or update an area document. Body: { areaId: '12', area: 'Location name' }
-app.post('/api/areas', async (req, res) => {
+app.post('/api/areas', verifyAuth, requireRole('admin'), async (req, res) => {
     try {
         const { areaId, area } = req.body || {};
         if (!areaId || !/^[0-9]{2}$/.test(String(areaId))) return res.status(400).json({ error: 'areaId must be 2 digits' });
@@ -460,7 +516,7 @@ app.post('/api/areas', async (req, res) => {
 });
 
 // Report: update status + description for all boxes matching an areaCode
-app.post('/api/boxes/report', async (req, res) => {
+app.post('/api/boxes/report', verifyAuth, requireRole('admin'), async (req, res) => {
     try {
         const { areaCode, status, description, id } = req.body || {};
         const boxesRef = db.collection('boxes');
@@ -492,7 +548,7 @@ app.post('/api/boxes/report', async (req, res) => {
 });
 
 // Get parcels optionally filtered by areaId (ordered by date or createdAt desc)
-app.get('/api/parcels', async (req, res) => {
+app.get('/api/parcels', verifyAuth, async (req, res) => {
     try {
         const areaId = req.query.areaId;
         const serialQuery = req.query.serial;
@@ -575,28 +631,13 @@ app.post("/signup", async (req, res) => {
 });
 
 // Login endpoint
-app.post("/login", async (req, res) => {
-    const { email, password } = req.body;
-    try {
-        const userCredential = await auth.signInWithEmailAndPassword(email, password);
-        console.log("Logged in as " + userCredential.user.email);
-        res.json({ success: true, user: userCredential.user.email });
-    } catch (error) {
-        console.error("Error:", error.message);
-        res.status(400).json({ success: false, error: error.message });
-    }
+app.post("/login", (req, res) => {
+    res.status(410).json({ success: false, error: 'Deprecated. Use Firebase client SDK to sign in and send ID token.' });
 });
 
 // Logout endpoint
-app.post("/logout", async (req, res) => {
-    try {
-        await auth.signOut();
-        console.log("Logged out");
-        res.json({ success: true });
-    } catch (error) {
-        console.error("Error:", error.message);
-        res.status(400).json({ success: false, error: error.message });
-    }
+app.post("/logout", (req, res) => {
+    res.json({ success: true });
 });
 
 app.get("/p/", (req, res) => {

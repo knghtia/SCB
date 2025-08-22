@@ -165,6 +165,11 @@ NODE_ENV=test npm --prefix server test
 
 - Error: Firebase: Error (auth/invalid-api-key)
 	- Ensure all client Web SDK variables are present in `.env` (API_KEY, AUTH_DOMAIN, PROJECT_ID, STORAGE_BUCKET, MESSAGING_SENDER_ID, APP_ID). These are returned by `/api/firebase-config` and used by the browser.
+
+## Security
+
+- Never commit service account JSON or `.env*` files. If a key was committed, rotate it immediately in Google Cloud and update the new values in your deployment environment variables.
+- `.vercel/` and build artifacts (like `.next/`) shouldn’t be committed. Clean them locally and ensure `.gitignore` prevents re-adding.
 	- Restart your dev server after adding/changing env vars.
 
 - Warning: Firebase admin env variables missing; continuing with a mock admin

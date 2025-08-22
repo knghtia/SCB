@@ -82,10 +82,7 @@ app.get("/qr", (req, res) =>{
 
 })
 
-app.get("/data", (req, res) =>{
-    res.sendFile(path.join(publicDir, "data.html"));
-
-})
+// Removed legacy /data route (no data.html present)
 
 app.get("/history", (req, res) =>{
     res.sendFile(path.join(publicDir, "history.html"));

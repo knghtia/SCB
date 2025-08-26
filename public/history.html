@@ -4,7 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>History Page</title>
-  <!-- Firebase SDKs removed. Using fetch API instead. -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
   <style>
     body { font-family: Inter, Arial, sans-serif; padding: 32px; background: linear-gradient(180deg,#f5f7fb,#eef4ff); }
     .container { max-width: 940px; margin: 24px auto; }
@@ -59,8 +60,56 @@
   </div>
 
   <script>
-    // --- Replace Firebase logic with fetch API calls ---
-    const uid = localStorage.getItem('uid');
+    // --- Firebase Auth integration ---
+    window.firebaseReady = (async function initFirebaseFromServer(){
+      try {
+        let r = await fetch('/config.json');
+        let cfg = null;
+        if (r.ok) cfg = await r.json();
+        if (!cfg) {
+          r = await fetch('/api/config');
+          if (!r.ok) return null;
+          cfg = await r.json();
+        }
+        if (cfg && cfg.apiKey) { firebase.initializeApp(cfg); return true; }
+        return null;
+      } catch (e) {
+        console.warn('Failed to load firebase config', e);
+        return null;
+      }
+    })();
+
+    let uid = localStorage.getItem('uid');
+    (async function attachAuth(){
+      try {
+        const ok = await window.firebaseReady;
+        if (!ok) return;
+        if (firebase && firebase.auth) {
+          firebase.auth().onAuthStateChanged(async (user) => {
+            if (user) {
+              const token = await user.getIdToken();
+              localStorage.setItem('authToken', token);
+              localStorage.setItem('uid', user.uid);
+              uid = user.uid;
+            } else {
+              localStorage.removeItem('authToken');
+              localStorage.removeItem('uid');
+              uid = null;
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('Failed to attach firebase auth', e);
+      }
+    })();
+
+    // Helper for API requests with ID token
+    async function apiRequest(url, options = {}) {
+      const token = localStorage.getItem('authToken');
+      options.headers = options.headers || {};
+      if (token) options.headers['Authorization'] = 'Bearer ' + token;
+      return fetch(url, options);
+    }
 
     function tsToMs(ts) {
       if (!ts) return null;
@@ -89,7 +138,7 @@
   const tbody = document.querySelector('#historyTable tbody');
   tbody.innerHTML = '<tr><td class="empty" colspan="5">Loading...</td></tr>';
       try {
-        const res = await fetch(`/api/history/${uid}`);
+  const res = await apiRequest(`/api/history/${uid}`);
         if (!res.ok) throw new Error('Failed to fetch history');
         const data = await res.json();
         // sort by createdAt (or date) descending so most recent deliveries appear first
@@ -139,16 +188,15 @@
 
     async function logout() {
       try {
-        if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
-          await firebase.auth().signOut();
-        }
+        await window.firebaseReady;
+        if (firebase && firebase.auth) await firebase.auth().signOut();
       } catch (e) {
         console.warn('Firebase signOut failed or not available', e);
       }
-  localStorage.removeItem('uid');
-  localStorage.removeItem('authToken');
-  try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
-  window.location.replace('/home');
+      localStorage.removeItem('uid');
+      localStorage.removeItem('authToken');
+      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
+      window.location.replace('/home');
     }
 
     // On page load, fetch history data

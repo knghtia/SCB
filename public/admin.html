@@ -330,19 +330,79 @@
       } catch (e) { msg.style.color = '#d00'; msg.textContent = e.message || String(e); }
     }
 
-    async function logout() {
-      try {
-        if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
-          await firebase.auth().signOut();
+    // Firebase Auth integration
+    // Add Firebase SDKs
+    const firebaseScript1 = document.createElement('script');
+    firebaseScript1.src = 'https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js';
+    document.head.appendChild(firebaseScript1);
+    const firebaseScript2 = document.createElement('script');
+    firebaseScript2.src = 'https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js';
+    document.head.appendChild(firebaseScript2);
+    // Wait for Firebase SDKs to load
+    firebaseScript2.onload = () => {
+      // expose readiness promise
+      window.firebaseReady = (async function initFirebaseFromServer(){
+        try {
+          let r = await fetch('/config.json');
+          let cfg = null;
+          if (r.ok) cfg = await r.json();
+          if (!cfg) {
+            r = await fetch('/api/config');
+            if (!r.ok) return null;
+            cfg = await r.json();
+          }
+          if (cfg && cfg.apiKey) {
+            firebase.initializeApp(cfg);
+            return true;
+          }
+          return null;
+        } catch (e) {
+          console.warn('Failed to load firebase config', e);
+          return null;
         }
-      } catch (e) {
-        console.warn('Firebase signOut failed or not available', e);
-      }
-  // Clear auth tokens and notify other tabs
-  localStorage.removeItem('uid');
-  localStorage.removeItem('authToken');
-  try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
-  window.location.replace('/home');
+      })();
+
+      window.logout = async function() {
+        try {
+          await (window.firebaseReady ? (await window.firebaseReady && firebase.auth().signOut()) : null);
+        } catch (e) {
+          console.warn('Firebase signOut failed or not available', e);
+        }
+        localStorage.removeItem('uid');
+        localStorage.removeItem('authToken');
+        try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
+        window.location.replace('/home');
+      };
+
+      // Attach auth listener after firebase is initialized
+      (async function attachAuthListener(){
+        try {
+          const ok = await window.firebaseReady;
+          if (!ok) return;
+          if (firebase && firebase.auth) {
+            firebase.auth().onAuthStateChanged(async (user) => {
+              if (user) {
+                const token = await user.getIdToken();
+                localStorage.setItem('authToken', token);
+                localStorage.setItem('uid', user.uid);
+              } else {
+                localStorage.removeItem('authToken');
+                localStorage.removeItem('uid');
+              }
+            });
+          }
+        } catch (e) {
+          console.warn('Auth listener attach failed', e);
+        }
+      })();
+    };
+
+    // Helper for API requests with ID token
+    async function apiRequest(url, options = {}) {
+      const token = localStorage.getItem('authToken');
+      options.headers = options.headers || {};
+      if (token) options.headers['Authorization'] = 'Bearer ' + token;
+      return fetch(url, options);
     }
     async function createBox() {
       const input = document.getElementById('areaCodeInput');

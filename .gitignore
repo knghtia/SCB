@@ -13,6 +13,7 @@ logs/
 # Ignore build output
 dist/
 build/
+public/config.json
 
 # Ignore system files
 .DS_Store
@@ -29,3 +30,6 @@ Thumbs.db
 *.bak
 *.orig
 .vercel
+
+# Ignore server env file with real credentials
+server/.env

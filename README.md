@@ -67,3 +67,41 @@ Run server tests:
 ```powershell
 npm --prefix server test
 ```
+
+Integration tests with real Firebase
+----------------------------------
+
+The repository includes an optional integration test that exercises the server with a real Firebase project (`server/src/__tests__/firebase.integration.test.js`). This test is skipped by default unless the required Firebase environment variables are provided. To enable and run the integration test locally:
+
+1. Create a `.env` file at the repository root (do NOT commit this file). Add the Firebase client config values used by the front-end SDK and the Admin SDK credentials for server verification. Example values:
+
+```
+API_KEY=your_firebase_web_api_key
+AUTH_DOMAIN=your-project.firebaseapp.com
+PROJECT_ID=your-project-id
+STORAGE_BUCKET=your-project.appspot.com
+MESSAGING_SENDER_ID=1234567890
+APP_ID=1:1234567890:web:abcdef123456
+MEASUREMENT_ID=G-XXXXXXX
+
+# Firebase Admin service account (private key may include literal newlines; escape them as \n in .env)
+CLIENT_EMAIL=your-service-account-email@your-project.iam.gserviceaccount.com
+PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+```
+
+2. Export the environment (or restart your shell so tools pick up `.env`). Then run only the integration test with:
+
+```bash
+# From repo root
+API_KEY=... PROJECT_ID=... npm --prefix server test -- server/src/__tests__/firebase.integration.test.js
+```
+
+Or run the full server test suite (the integration test will run if env vars are present):
+
+```bash
+npm --prefix server test
+```
+
+Security note: keep service account credentials private and never commit `.env` or keys to source control. For CI, add the same variables into your CI environment variables (e.g., GitHub Actions secrets or Vercel Environment Variables) and restrict access appropriately.
+
+See `server/.env.example` for a minimal, non-secret template showing the variable names the server expects.

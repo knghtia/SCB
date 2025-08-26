@@ -6,7 +6,8 @@
   "scripts": {
     "devStart": "npm --prefix server run dev",
     "start": "npm --prefix server start",
-    "build": "npm --prefix server start",
+  "build": "node ./scripts/generateWebConfig.js && npm --prefix server start",
+  "generate-web-config": "node ./scripts/generateWebConfig.js",
     "install:server": "npm --prefix server install"
   },
   "keywords": [],

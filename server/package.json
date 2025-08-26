@@ -5,7 +5,18 @@
   "scripts": {
     "start": "node ./src/index.js",
     "dev": "nodemon ./src/index.js",
-    "test": "jest --passWithNoTests"
+    "test": "jest --passWithNoTests",
+    "test:integration": "jest --passWithNoTests server/src/__tests__/firebase.integration.test.js"
+  },
+  "jest": {
+    "setupFiles": [
+      "<rootDir>/src/jest.setup.js"
+    ],
+    "testPathIgnorePatterns": [
+      "<rootDir>/src/__tests__/jest.setup.js"
+    ],
+    "resetModules": true,
+    "restoreMocks": true
   },
   "dependencies": {
     "@emailjs/nodejs": "^5.0.2",

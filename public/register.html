@@ -203,7 +203,7 @@
         </div>
         <div class="form-group">
           <label for="password">Password:</label>
-          <input type="password" id="password" required />
+          <input type="password" id="password" autocomplete="current-password" required />
         </div>
         <div class="form-actions">
           <button type="submit">Submit</button>
@@ -228,7 +228,7 @@
         </div>
         <div class="form-group">
           <label for="regPassword">Password:</label>
-          <input type="password" id="regPassword" required />
+          <input type="password" id="regPassword" autocomplete="new-password" required />
         </div>
         <div class="form-actions">
           <button type="submit">Register</button>
@@ -237,177 +237,166 @@
       </form>
     </div>
   </div>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
   <script>
-    (async function(e){
-      try{
-        var res = await fetch("/api/email-key", { method: 'POST' })
-        if (!res.ok) {
-          throw new Error(`Response status: ${res.status}`);
+    // Initialize Firebase from server-provided config
+    (async function initFirebaseFromServer(){
+      try {
+        let r = await fetch('/config.json');
+        let cfg = null;
+        if (r.ok) cfg = await r.json();
+        if (!cfg) {
+          r = await fetch('/api/config');
+          if (!r.ok) return console.warn('Firebase web config not available');
+          cfg = await r.json();
         }
-
-        const result = await res.json();
-        emailjs.init(result.key);
-      }
-      catch (error){
-        console.log(error);
+        if (cfg && cfg.apiKey) firebase.initializeApp(cfg);
+      } catch (e) {
+        console.warn('Failed to load firebase config', e);
       }
     })();
-  </script>
-  <script>
 
-const signInBtn = document.getElementById('signInBtn');
-const avatar = document.getElementById('avatar');
-const loginModal = document.getElementById('loginModal');
-const registerModal = document.getElementById('registerModal');
-const spinner = document.getElementById('spinner');
-const mainContent = document.getElementById('mainContent');
+    const signInBtn = document.getElementById('signInBtn');
+    const avatar = document.getElementById('avatar');
+    const loginModal = document.getElementById('loginModal');
+    const registerModal = document.getElementById('registerModal');
+    const spinner = document.getElementById('spinner');
+    const mainContent = document.getElementById('mainContent');
 
-function home() {
-
-  if(localStorage.getItem('authToken')) window.location.pathname = "/profile";
-  else alert("Please sign in");
-
-};
-
-signInBtn.onclick = () => {
-  loginModal.style.display = 'flex';
-  mainContent.classList.add('blurred');
-};
-
-function closeModal() {
-  loginModal.style.display = 'none';
-  mainContent.classList.remove('blurred');
-}
-
-function switchToRegister() {
-  loginModal.style.display = 'none';
-  registerModal.style.display = 'flex';
-}
-
-function closeRegister() {
-  registerModal.style.display = 'none';
-  loginModal.style.display = 'flex'; 
-}
-
-async function logout() {
-  try {
-    if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
-      await firebase.auth().signOut();
+    function home() {
+      if(localStorage.getItem('authToken')) window.location.pathname = "/profile";
+      else alert("Please sign in");
     }
-  } catch (e) {
-    console.warn('Firebase signOut failed or not available', e);
-  }
-  localStorage.removeItem('authToken');
-  localStorage.removeItem('uid');
-  updateUI(false);
-}
 
-function updateUI(loggedIn, userEmail = '') {
-  signInBtn.style.display = loggedIn ? 'none' : 'inline-block'; 
-  avatar.style.display = loggedIn ? 'inline-block' : 'none'; 
-  if (loggedIn) {
-    document.getElementById("userEmailDisplay").textContent = userEmail;
-  } else {
-    // clear any previously shown email when logged out
-    document.getElementById("userEmailDisplay").textContent = '';
-  }
-}
-document.getElementById('loginForm').onsubmit = async function (e) {
-  e.preventDefault();
-  spinner.style.display = 'inline-block';
-  const email = document.getElementById('username').value;
-  const password = document.getElementById('password').value;
-  try {
-    const response = await fetch('/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const result = await response.json();
-    if (response.ok && result.success) {
-      localStorage.setItem('authToken', result.user);
-      // Store UID for API usage (prefer result.uid if available)
-      if (result.uid) {
-        localStorage.setItem('uid', result.uid);
-      } else {
-        localStorage.setItem('uid', result.user); // fallback to email
+    signInBtn.onclick = () => {
+      loginModal.style.display = 'flex';
+      mainContent.classList.add('blurred');
+    };
+
+    function closeModal() {
+      loginModal.style.display = 'none';
+      mainContent.classList.remove('blurred');
+    }
+
+    function switchToRegister() {
+      loginModal.style.display = 'none';
+      registerModal.style.display = 'flex';
+    }
+
+    function closeRegister() {
+      registerModal.style.display = 'none';
+      loginModal.style.display = 'flex'; 
+    }
+
+    async function logout() {
+      try {
+        await window.firebaseReady;
+        if (firebase && firebase.auth) await firebase.auth().signOut();
+      } catch (e) {
+        console.warn('Firebase signOut failed or not available', e);
       }
-      isLoggedIn = true;
-      closeModal();
-      updateUI(true, result.user);
-    } else {
-      alert(result.error || 'Login failed');
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('uid');
+      updateUI(false);
     }
-  } catch (err) {
-    alert('Network error during login');
-  } finally {
-    spinner.style.display = 'none';
-  }
-};
 
-async function genInitQRCode(email) {
-  var passcode = "https://smart-courier-box.vercel.app/qr?c=" + btoa(email);
-
-  var params = {
-    email: email,
-    passcode: passcode,
-  };
-
-  // Send the email using EmailJS browser SDK
-  try {
-    const response = await emailjs.send(
-      "service_agd4kkq",
-      "template_z6zcllo",
-      params
-    );
-    console.log('SUCCESS!', response.status, response.text);
-  } catch (error) {
-    console.log('FAILED...', error);
-  }
-}
-
-document.getElementById('registerForm').onsubmit = async function (e) {
-  e.preventDefault();
-  const email = document.getElementById('regUsername').value;
-  const password = document.getElementById('regPassword').value;
-  try {
-    const response = await fetch('/signup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const result = await response.json();
-    if (response.ok && result.success) {
-      alert('Registered successfully!');
-      // Store UID for API usage (prefer result.uid if available)
-      if (result.uid) {
-        localStorage.setItem('uid', result.uid);
+    function updateUI(loggedIn, userEmail = '') {
+      signInBtn.style.display = loggedIn ? 'none' : 'inline-block'; 
+      avatar.style.display = loggedIn ? 'inline-block' : 'none'; 
+      if (loggedIn) {
+        document.getElementById("userEmailDisplay").textContent = userEmail;
       } else {
-        localStorage.setItem('uid', result.user); // fallback to email
+        document.getElementById("userEmailDisplay").textContent = '';
       }
-      await genInitQRCode(result.user); // send the email
-      closeRegister();
-    } else {
-      alert(result.error || 'Registration failed');
     }
-  } catch (err) {
-    alert('Network error during registration');
-  }
-};
 
-const token = localStorage.getItem('authToken');
-if (token) updateUI(true, token); else updateUI(false);
+    // Attach auth listener after firebase is initialized
+    (async function attachAuthListener(){
+      try {
+        const ok = await window.firebaseReady;
+        if (!ok) return;
+        if (firebase && firebase.auth) {
+          firebase.auth().onAuthStateChanged(async (user) => {
+            if (user) {
+              const token = await user.getIdToken();
+              localStorage.setItem('authToken', token);
+              localStorage.setItem('uid', user.uid);
+              updateUI(true, user.email);
+            } else {
+              localStorage.removeItem('authToken');
+              localStorage.removeItem('uid');
+              updateUI(false);
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('Auth listener attach failed', e);
+      }
+    })();
 
-// Listen for sign-out events from other tabs/windows
-window.addEventListener('storage', (e) => {
-  if (e.key === 'signedOutAt') {
-    // Clear UI when another tab signs out
-    updateUI(false);
-  }
-});
+  document.getElementById('loginForm').onsubmit = async function (e) {
+      e.preventDefault();
+      spinner.style.display = 'inline-block';
+      const email = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+      try {
+    await window.firebaseReady;
+    if (!firebase || !firebase.auth) throw new Error('Firebase not initialized');
+    await firebase.auth().signInWithEmailAndPassword(email, password);
+        closeModal();
+      } catch (err) {
+        alert(err.message || 'Login failed');
+      } finally {
+        spinner.style.display = 'none';
+      }
+    };
 
+    async function genInitQRCode(email) {
+      var passcode = "https://smart-courier-box.vercel.app/qr?c=" + btoa(email);
+      var params = { email: email, passcode: passcode };
+      try {
+        const response = await emailjs.send(
+          "service_agd4kkq",
+          "template_z6zcllo",
+          params
+        );
+        console.log('SUCCESS!', response.status, response.text);
+      } catch (error) {
+        console.log('FAILED...', error);
+      }
+    }
 
+    document.getElementById('registerForm').onsubmit = async function (e) {
+      e.preventDefault();
+      const email = document.getElementById('regUsername').value;
+      const password = document.getElementById('regPassword').value;
+      try {
+        await window.firebaseReady;
+        if (!firebase || !firebase.auth) throw new Error('Firebase not initialized');
+        const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, password);
+        await genInitQRCode(email);
+        closeRegister();
+      } catch (err) {
+        alert(err.message || 'Registration failed');
+      }
+    };
+
+    // Example API request with ID token
+    async function apiRequest(url, options = {}) {
+      const token = localStorage.getItem('authToken');
+      options.headers = options.headers || {};
+      if (token) options.headers['Authorization'] = 'Bearer ' + token;
+      return fetch(url, options);
+    }
+
+    // Listen for sign-out events from other tabs/windows
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'signedOutAt') {
+        updateUI(false);
+      }
+    });
   </script>
 </body>
 </html>

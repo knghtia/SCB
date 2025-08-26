@@ -3,6 +3,7 @@ const firebase = require('firebase/compat/app');
 require('firebase/compat/auth');
 const express = require('express');
 const app = express();
+const authenticateToken = require('./middleware/auth');
 const path = require('path');
 const Client = require('@emailjs/nodejs');
 const { createCanvas, loadImage } = require('canvas');
@@ -94,6 +95,22 @@ app.get("/history", (req, res) =>{
 // Health-check endpoint
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', uptime: process.uptime() });
+});
+
+// Provide Firebase web config for client pages (does not expose admin secrets)
+app.get('/api/config', (req, res) => {
+    const cfg = {
+        apiKey: process.env.API_KEY || '',
+        authDomain: process.env.AUTH_DOMAIN || '',
+        projectId: process.env.PROJECT_ID || '',
+        storageBucket: process.env.STORAGE_BUCKET || '',
+        messagingSenderId: process.env.MESSAGING_SENDER_ID || '',
+        appId: process.env.APP_ID || '',
+        measurementId: process.env.MEASUREMENT_ID || ''
+    };
+    // If no apiKey present, return 404 so clients can gracefully handle missing config
+    if (!cfg.apiKey) return res.status(404).json({ error: 'Firebase web config not set' });
+    res.json(cfg);
 });
 
 app.post("/api/email-key", (req, res) =>{
@@ -541,63 +558,9 @@ app.get('/api/parcels', async (req, res) => {
     }
 });
 
-// Signup endpoint - create Firebase Auth user via Admin SDK and a Firestore `users` document
-app.post("/signup", async (req, res) => {
-    const { email, password } = req.body;
-    if (!email || !password) return res.status(400).json({ success: false, error: 'Missing email or password' });
-    try {
-        if (admin && typeof admin.auth === 'function') {
-            // Create the user via Admin SDK
-            const userRecord = await admin.auth().createUser({ email, password });
-            const uid = userRecord.uid;
 
-            // Create a Firestore document under `users/{uid}` with default fields
-            await db.collection('users').doc(uid).set({
-                address: '',
-                createdAt: admin.firestore.FieldValue.serverTimestamp(),
-                email: email,
-                name: '',
-                phone: '',
-                role: 'user',
-                uid: uid
-            });
-
-            console.log(`Created user ${email} (${uid}) via Admin SDK`);
-            return res.json({ success: true, user: email, uid });
-        } else {
-            // Admin SDK not available (mocked) — don't attempt client auth here
-            return res.status(500).json({ success: false, error: 'Firebase Admin not available on server' });
-        }
-    } catch (error) {
-        console.error('Error creating user:', error && error.message ? error.message : error);
-        res.status(400).json({ success: false, error: error.message || String(error) });
-    }
-});
-
-// Login endpoint
-app.post("/login", async (req, res) => {
-    const { email, password } = req.body;
-    try {
-        const userCredential = await auth.signInWithEmailAndPassword(email, password);
-        console.log("Logged in as " + userCredential.user.email);
-        res.json({ success: true, user: userCredential.user.email });
-    } catch (error) {
-        console.error("Error:", error.message);
-        res.status(400).json({ success: false, error: error.message });
-    }
-});
-
-// Logout endpoint
-app.post("/logout", async (req, res) => {
-    try {
-        await auth.signOut();
-        console.log("Logged out");
-        res.json({ success: true });
-    } catch (error) {
-        console.error("Error:", error.message);
-        res.status(400).json({ success: false, error: error.message });
-    }
-});
+// Protect all /api routes with Firebase Auth middleware
+app.use('/api', authenticateToken);
 
 app.get("/p/", (req, res) => {
     res.sendFile(path.join(publicDir, "index.html"));

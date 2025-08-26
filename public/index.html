@@ -14,30 +14,80 @@
   </div>
 
   <!-- Load EmailJS browser SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
-  
   <script>
+    // Initialize Firebase from server-provided config and expose a ready promise
+  const firebaseReady = (async function initFirebaseFromServer(){
+      try {
+        // Try build-time generated config first
+        let r = await fetch('/config.json');
+        let cfg = null;
+        if (r.ok) cfg = await r.json();
+        if (!cfg) {
+          r = await fetch('/api/config');
+          if (!r.ok) return null;
+          cfg = await r.json();
+        }
+        if (cfg && cfg.apiKey) {
+          firebase.initializeApp(cfg);
+          return true;
+        }
+        return null;
+      } catch (e) {
+        console.warn('Failed to load firebase config', e);
+        return null;
+      }
+  })();
+  // expose for other scripts/pages
+  window.firebaseReady = firebaseReady;
+
+    // Listen for auth state changes once Firebase is initialized
+    (async function attachAuthListener(){
+      try {
+        const ok = await firebaseReady;
+        if (!ok) return; // no firebase config available
+        if (firebase && firebase.auth) {
+          firebase.auth().onAuthStateChanged(async (user) => {
+            if (user) {
+              const token = await user.getIdToken();
+              localStorage.setItem('authToken', token);
+              localStorage.setItem('uid', user.uid);
+            } else {
+              localStorage.removeItem('authToken');
+              localStorage.removeItem('uid');
+            }
+          });
+        }
+      } catch (e) {
+        console.warn('Auth listener attach failed', e);
+      }
+    })();
+
+    // Helper for API requests with ID token
+    async function apiRequest(url, options = {}) {
+      const token = localStorage.getItem('authToken');
+      options.headers = options.headers || {};
+      if (token) options.headers['Authorization'] = 'Bearer ' + token;
+      return fetch(url, options);
+    }
+
     (async function(e){
       try{
-        var res = await fetch("/api/email-key", { method: 'POST' })
+        var res = await apiRequest("/api/email-key", { method: 'POST' })
         if (!res.ok) {
           throw new Error(`Response status: ${res.status}`);
         }
-
         const result = await res.json();
         emailjs.init(result.key);
-
         sendEmail();
-
       }
       catch (error){
         console.log(error);
       }
     })();
-  </script>
 
-  <script>
-    
     async function sendEmail(){
       // Parse URL parameters from the current page
       const params = new URLSearchParams(window.location.search);
@@ -70,7 +120,7 @@
       // --- Post parcel data to database ---
       try {
         // Get recipient UID by email
-        const profileRes = await fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
+        const profileRes = await apiRequest(`/api/profile/${encodeURIComponent(atob(email))}`);
         const profile = await profileRes.json();
         const recipientId = profile.uid || null;
 
@@ -89,7 +139,7 @@
         };
 
         // Post to /api/parcels
-        const res = await fetch('/api/parcels', {
+        const res = await apiRequest('/api/parcels', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(parcelData)
@@ -102,7 +152,6 @@
         console.error('Error posting parcel data:', err);
       }
     }
-    
   </script>
 </body>
 </html>

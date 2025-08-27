@@ -62,7 +62,7 @@
       <label style="display:block; margin-top:6px;">Area Id (2 digits)</label>
       <input id="areaIdInput" type="text" maxlength="2" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
       <label style="display:block; margin-top:8px;">Location (display name)</label>
-      <input id="areaLocationInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+  <input id="areaLocationInput" type="text" autocomplete="street-address" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
       <div style="margin-top:8px; display:flex; gap:8px;">
         <button onclick="createArea()">Create Area</button>
         <button onclick="toggleAreaForm(true)">Cancel</button>
@@ -86,6 +86,9 @@
   </table>
 
   <script>
+  // Development log helper: enable by setting window.SCB_DEV_LOG = true
+  window.SCB_DEV_LOG = window.SCB_DEV_LOG || false;
+  function scbLog(level, ...args) { if (!window.SCB_DEV_LOG) return; if (level==='debug'&&console.debug) console.debug(...args); else if(level==='warn'&&console.warn) console.warn(...args); else if(level==='error'&&console.error) console.error(...args); else console.log(...args); }
     function formatTimestamp(ts) {
       if (!ts) return null;
       // Firestore Timestamp-like { seconds, nanos }
@@ -341,7 +344,7 @@
     // Wait for Firebase SDKs to load
     firebaseScript2.onload = () => {
       // expose readiness promise
-      window.firebaseReady = (async function initFirebaseFromServer(){
+  window.firebaseReady = (async function initFirebaseFromServer(){
         try {
           let r = await fetch('/config.json');
           let cfg = null;
@@ -357,21 +360,18 @@
           }
           return null;
         } catch (e) {
-          console.warn('Failed to load firebase config', e);
+          scbLog('warn', 'Failed to load firebase config', e);
           return null;
         }
       })();
 
+      // Expose a unified logout on window for compatibility
       window.logout = async function() {
-        try {
-          await (window.firebaseReady ? (await window.firebaseReady && firebase.auth().signOut()) : null);
-        } catch (e) {
-          console.warn('Firebase signOut failed or not available', e);
-        }
-        localStorage.removeItem('uid');
-        localStorage.removeItem('authToken');
-        try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
-        window.location.replace('/home');
+        try { try { await window.firebaseReady; } catch(e){} if (window.firebase && window.firebase.auth) { try { await window.firebase.auth().signOut(); } catch(e){ scbLog('warn','Firebase signOut failed', e); } } } catch(e){ scbLog('warn','logout failed', e); }
+        try { localStorage.removeItem('authToken'); } catch(e){}
+        try { localStorage.removeItem('uid'); } catch(e){}
+        try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch(e){}
+        try { window.location.replace('/home'); } catch(e){}
       };
 
       // Attach auth listener after firebase is initialized
@@ -392,9 +392,12 @@
             });
           }
         } catch (e) {
-          console.warn('Auth listener attach failed', e);
+          scbLog('warn', 'Auth listener attach failed', e);
         }
       })();
+
+      // Show banner when firebase not configured
+      (async function showFirebaseBanner(){ try { const ok = await window.firebaseReady; if (!ok) { const b = document.createElement('div'); b.id='firebaseBanner'; b.style.cssText='background:#fff3cd;border:1px solid #ffeeba;color:#856404;padding:8px;border-radius:6px;margin:12px;'; b.textContent='Note: Firebase is not configured. Authentication and some features are disabled.'; document.body.insertBefore(b, document.body.firstChild); } } catch(e){ scbLog('warn','showFirebaseBanner failed',e); } })();
     };
 
     // Helper for API requests with ID token

@@ -42,17 +42,17 @@
 
     <div class="profile-item">
       <label for="userName">Name</label>
-      <input id="userName" type="text" placeholder="Your name" />
+      <input id="userName" type="text" placeholder="Your name" autocomplete="name" />
     </div>
 
     <div class="row">
       <div class="profile-item">
         <label for="userAddress">Address</label>
-        <input id="userAddress" type="text" placeholder="Shipping / Home address" />
+        <input id="userAddress" type="text" placeholder="Shipping / Home address" autocomplete="street-address" />
       </div>
       <div class="profile-item">
         <label for="userPhone">Phone</label>
-        <input id="userPhone" type="text" placeholder="Phone number" />
+        <input id="userPhone" type="text" placeholder="Phone number" autocomplete="tel" />
       </div>
     </div>
 
@@ -88,6 +88,9 @@
   <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
   <script>
+  // Development log helper: enable by setting window.SCB_DEV_LOG = true
+  window.SCB_DEV_LOG = window.SCB_DEV_LOG || false;
+  function scbLog(level, ...args) { if (!window.SCB_DEV_LOG) return; if (level==='debug'&&console.debug) console.debug(...args); else if(level==='warn'&&console.warn) console.warn(...args); else if(level==='error'&&console.error) console.error(...args); else console.log(...args); }
     // Initialize Firebase from server-provided config and expose readiness
     window.firebaseReady = (async function initFirebaseFromServer(){
       try {
@@ -105,7 +108,7 @@
         }
         return null;
       } catch (e) {
-        console.warn('Failed to load firebase config', e);
+        scbLog('warn','Failed to load firebase config', e);
         return null;
       }
     })();
@@ -161,7 +164,7 @@
           notifSelect.value = data.notifications ? 'enabled' : 'disabled';
         }
       } catch (e) {
-        console.error('Failed to load profile:', e);
+        scbLog('error','Failed to load profile:', e);
         alert('Failed to load profile: ' + e.message);
       }
     }
@@ -183,27 +186,23 @@
         if (!res.ok) throw new Error('Save failed');
         alert('Profile saved successfully.');
       } catch (e) {
-        console.error('Save failed:', e);
+        scbLog('error','Save failed:', e);
         alert('Save failed: ' + e.message);
       }
     }
 
     async function logout() {
-      try {
-        await window.firebaseReady;
-        if (firebase && firebase.auth) await firebase.auth().signOut();
-      } catch (e) {
-        console.warn('Firebase signOut failed or not available', e);
-      }
-      localStorage.removeItem('uid');
-      localStorage.removeItem('authToken');
-      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) { /* ignore */ }
-      const btn = document.getElementById('adminButton');
-      if (btn) btn.style.display = 'none';
-      window.location.replace('/home');
+      try { try { await window.firebaseReady; } catch(e){} if (window.firebase && window.firebase.auth) { try { await window.firebase.auth().signOut(); } catch(e){ scbLog('warn','Firebase signOut failed', e); } } } catch(e){ scbLog('warn','logout failed', e); }
+      try { localStorage.removeItem('authToken'); } catch(e){}
+      try { localStorage.removeItem('uid'); } catch(e){}
+      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch(e){}
+      try { const btn = document.getElementById('adminButton'); if (btn) btn.style.display = 'none'; } catch(e){}
+      try { window.location.replace('/home'); } catch(e){}
     }
 
-    window.addEventListener('DOMContentLoaded', loadProfileFromServer);
+  window.addEventListener('DOMContentLoaded', loadProfileFromServer);
+  // Banner for missing firebase config
+  (async function showFirebaseBanner(){ try { const ok = await window.firebaseReady; if (!ok) { const b=document.createElement('div'); b.id='firebaseBanner'; b.style.cssText='background:#fff3cd;border:1px solid #ffeeba;color:#856404;padding:8px;border-radius:6px;margin:12px;'; b.textContent='Note: Firebase is not configured. Authentication and some features are disabled.'; document.body.insertBefore(b, document.body.firstChild); } } catch(e){ scbLog('warn','showFirebaseBanner failed',e); } })();
   </script>
 </body>
 </html>

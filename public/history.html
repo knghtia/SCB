@@ -60,8 +60,11 @@
   </div>
 
   <script>
-    // --- Firebase Auth integration ---
-    window.firebaseReady = (async function initFirebaseFromServer(){
+  // Development log helper: enable by setting window.SCB_DEV_LOG = true
+  window.SCB_DEV_LOG = window.SCB_DEV_LOG || false;
+  function scbLog(level, ...args) { if (!window.SCB_DEV_LOG) return; if (level==='debug'&&console.debug) console.debug(...args); else if(level==='warn'&&console.warn) console.warn(...args); else if(level==='error'&&console.error) console.error(...args); else console.log(...args); }
+  // --- Firebase Auth integration ---
+  window.firebaseReady = (async function initFirebaseFromServer(){
       try {
         let r = await fetch('/config.json');
         let cfg = null;
@@ -74,7 +77,7 @@
         if (cfg && cfg.apiKey) { firebase.initializeApp(cfg); return true; }
         return null;
       } catch (e) {
-        console.warn('Failed to load firebase config', e);
+        scbLog('warn','Failed to load firebase config', e);
         return null;
       }
     })();
@@ -99,7 +102,7 @@
           });
         }
       } catch (e) {
-        console.warn('Failed to attach firebase auth', e);
+        scbLog('warn','Failed to attach firebase auth', e);
       }
     })();
 
@@ -179,7 +182,7 @@
         });
         tbody.innerHTML = rows.join('');
       } catch (e) {
-        console.error(e);
+        scbLog('error', e);
         tbody.innerHTML = `<tr><td class="empty" colspan="5">Failed to load: ${e.message}</td></tr>`;
       }
     }
@@ -191,7 +194,7 @@
         await window.firebaseReady;
         if (firebase && firebase.auth) await firebase.auth().signOut();
       } catch (e) {
-        console.warn('Firebase signOut failed or not available', e);
+        scbLog('warn','Firebase signOut failed or not available', e);
       }
       localStorage.removeItem('uid');
       localStorage.removeItem('authToken');
@@ -199,8 +202,10 @@
       window.location.replace('/home');
     }
 
-    // On page load, fetch history data
-    window.addEventListener('DOMContentLoaded', loadHistory);
+  // On page load, fetch history data
+  window.addEventListener('DOMContentLoaded', loadHistory);
+  // Banner when firebase missing
+  (async function showFirebaseBanner(){ try { const ok = await window.firebaseReady; if (!ok) { const b=document.createElement('div'); b.id='firebaseBanner'; b.style.cssText='background:#fff3cd;border:1px solid #ffeeba;color:#856404;padding:8px;border-radius:6px;margin:12px;'; b.textContent='Note: Firebase is not configured. Authentication and some features are disabled.'; document.body.insertBefore(b, document.body.firstChild); } } catch(e){ scbLog('warn','showFirebaseBanner failed',e); } })();
 
     // If another tab signs out, redirect here as well
     window.addEventListener('storage', (e) => {

@@ -199,20 +199,21 @@
       <form id="loginForm">
         <div class="form-group">
           <label for="username">Email:</label>
-          <input type="text" id="username" required />
+          <input type="text" id="username" autocomplete="username" required />
         </div>
         <div class="form-group">
           <label for="password">Password:</label>
           <input type="password" id="password" autocomplete="current-password" required />
         </div>
         <div class="form-actions">
-          <button type="submit">Submit</button>
+          <button id="loginSubmitBtn" type="submit">Submit</button>
           <div id="spinner" class="loading-spinner" style="display:none;"></div>
           <button type="button" onclick="closeModal()">Cancel</button>
         </div>
         <p class="toggle-text">
           Don't have an account? <a href="#" onclick="switchToRegister()">Register here</a>
         </p>
+  <div id="loginError" style="color:#d00; margin-top:8px; display:block;"></div>
       </form>
     </div>
   </div>
@@ -224,7 +225,7 @@
       <form id="registerForm">
         <div class="form-group">
           <label for="regUsername">Email:</label>
-          <input type="text" id="regUsername" required />
+          <input type="text" id="regUsername" autocomplete="username" required />
         </div>
         <div class="form-group">
           <label for="regPassword">Password:</label>
@@ -234,6 +235,7 @@
           <button type="submit">Register</button>
           <button type="button" onclick="closeRegister()">Cancel</button>
         </div>
+  <div id="registerError" style="color:#d00; margin-top:8px; display:block;"></div>
       </form>
     </div>
   </div>
@@ -241,20 +243,34 @@
   <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
   <script>
-    // Initialize Firebase from server-provided config
-    (async function initFirebaseFromServer(){
+  // Development log helper: enable by setting window.SCB_DEV_LOG = true
+  window.SCB_DEV_LOG = false; // off by default in production
+    function scbLog(level, ...args) {
+      if (!window.SCB_DEV_LOG) return;
+      if (level === 'debug' && console.debug) console.debug(...args);
+      else if (level === 'warn' && console.warn) console.warn(...args);
+      else if (level === 'error' && console.error) console.error(...args);
+      else console.log(...args);
+    }
+    // Initialize Firebase from server-provided config and expose a readiness promise
+    window.firebaseReady = (async function initFirebaseFromServer(){
       try {
         let r = await fetch('/config.json');
         let cfg = null;
         if (r.ok) cfg = await r.json();
         if (!cfg) {
           r = await fetch('/api/config');
-          if (!r.ok) return console.warn('Firebase web config not available');
+          if (!r.ok) return null;
           cfg = await r.json();
         }
-        if (cfg && cfg.apiKey) firebase.initializeApp(cfg);
+        if (cfg && cfg.apiKey) {
+          firebase.initializeApp(cfg);
+          return true;
+        }
+        return null;
       } catch (e) {
         console.warn('Failed to load firebase config', e);
+        return null;
       }
     })();
 
@@ -290,16 +306,24 @@
       loginModal.style.display = 'flex'; 
     }
 
+    // Unified logout: attempts Firebase signOut, clears local auth state, signals other tabs, and redirects home
     async function logout() {
       try {
-        await window.firebaseReady;
-        if (firebase && firebase.auth) await firebase.auth().signOut();
+        // wait until firebaseReady resolves (or null)
+        try { await window.firebaseReady; } catch(e) { /* ignore */ }
+        if (window.firebase && window.firebase.auth) {
+          try { await window.firebase.auth().signOut(); } catch (e) { scbLog('warn','Firebase signOut failed', e); }
+        }
       } catch (e) {
-        console.warn('Firebase signOut failed or not available', e);
+        scbLog('warn','Logout top-level error', e);
       }
-      localStorage.removeItem('authToken');
-      localStorage.removeItem('uid');
-      updateUI(false);
+      // clear local auth state and notify other tabs
+      try { localStorage.removeItem('authToken'); } catch(e){}
+      try { localStorage.removeItem('uid'); } catch(e){}
+      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch(e){}
+      try { updateUI(false); } catch(e){}
+      // Redirect to home to ensure a clean state
+      try { window.location.replace('/home'); } catch(e) { /* ignore */ }
     }
 
     function updateUI(loggedIn, userEmail = '') {
@@ -315,10 +339,13 @@
     // Attach auth listener after firebase is initialized
     (async function attachAuthListener(){
       try {
-        const ok = await window.firebaseReady;
+  scbLog('debug', '[SCB] attachAuthListener waiting for firebaseReady');
+  const ok = await window.firebaseReady;
+  scbLog('debug', '[SCB] firebaseReady ->', ok, ' firebase exists?', !!(window.firebase && window.firebase.auth));
         if (!ok) return;
         if (firebase && firebase.auth) {
           firebase.auth().onAuthStateChanged(async (user) => {
+            scbLog('debug', '[SCB] onAuthStateChanged user ->', !!user, user && user.email);
             if (user) {
               const token = await user.getIdToken();
               localStorage.setItem('authToken', token);
@@ -341,17 +368,31 @@
       spinner.style.display = 'inline-block';
       const email = document.getElementById('username').value;
       const password = document.getElementById('password').value;
+      const loginError = document.getElementById('loginError');
+      if (loginError) loginError.textContent = '';
       try {
-    await window.firebaseReady;
-    if (!firebase || !firebase.auth) throw new Error('Firebase not initialized');
-    await firebase.auth().signInWithEmailAndPassword(email, password);
+  scbLog('debug', '[SCB] loginForm submit - waiting for firebaseReady');
+  const ok = await window.firebaseReady;
+  scbLog('debug', '[SCB] login - firebaseReady ->', ok, ' firebase?', !!(window.firebase && window.firebase.auth));
+        if (!ok) {
+          if (loginError) loginError.textContent = 'Firebase not configured (no web config available).';
+          console.warn('Firebase not configured - cannot sign in');
+          return;
+        }
+        if (!firebase || !firebase.auth) throw new Error('Firebase not initialized');
+        await firebase.auth().signInWithEmailAndPassword(email, password);
+  scbLog('debug', '[SCB] signInWithEmailAndPassword resolved');
         closeModal();
       } catch (err) {
-        alert(err.message || 'Login failed');
+        console.error('Login failed', err);
+        if (loginError) loginError.textContent = err.message || 'Login failed';
+        else alert(err.message || 'Login failed');
       } finally {
         spinner.style.display = 'none';
       }
     };
+
+  // remove extra submit debug hooks in production
 
     async function genInitQRCode(email) {
       var passcode = "https://smart-courier-box.vercel.app/qr?c=" + btoa(email);
@@ -368,18 +409,42 @@
       }
     }
 
+    // No sign-in wrapper in production; rely on scbLog for dev traces.
+    // Banner: show a small notice when Firebase web config is not available
+    (async function showFirebaseBanner(){
+      try {
+        const ok = await window.firebaseReady;
+        if (!ok) {
+          const b = document.createElement('div');
+          b.id = 'firebaseBanner';
+          b.style.cssText = 'background:#fff3cd;border:1px solid #ffeeba;color:#856404;padding:8px;border-radius:6px;margin:12px;';
+          b.textContent = 'Note: Firebase is not configured. Authentication and some features are disabled.';
+          document.body.insertBefore(b, document.body.firstChild);
+        }
+      } catch (e) { scbLog('warn', 'showFirebaseBanner failed', e); }
+    })();
+
     document.getElementById('registerForm').onsubmit = async function (e) {
       e.preventDefault();
       const email = document.getElementById('regUsername').value;
       const password = document.getElementById('regPassword').value;
+      const registerError = document.getElementById('registerError');
+      if (registerError) registerError.textContent = '';
       try {
-        await window.firebaseReady;
+        const ok = await window.firebaseReady;
+        if (!ok) {
+          if (registerError) registerError.textContent = 'Firebase not configured (no web config available).';
+          console.warn('Firebase not configured - cannot register');
+          return;
+        }
         if (!firebase || !firebase.auth) throw new Error('Firebase not initialized');
         const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, password);
         await genInitQRCode(email);
         closeRegister();
       } catch (err) {
-        alert(err.message || 'Registration failed');
+        console.error('Registration failed', err);
+        if (registerError) registerError.textContent = err.message || 'Registration failed';
+        else alert(err.message || 'Registration failed');
       }
     };
 

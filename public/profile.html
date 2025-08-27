@@ -114,7 +114,7 @@
     })();
 
     function getUserEmail() {
-      return localStorage.getItem('uid') || 'demo-email';
+      return localStorage.getItem('userEmail') || 'demo-email';
     }
 
     // Attach auth listener after firebase is initialized
@@ -125,13 +125,15 @@
         if (firebase && firebase.auth) {
           firebase.auth().onAuthStateChanged(async (user) => {
             if (user) {
-              const token = await user.getIdToken();
-              localStorage.setItem('authToken', token);
-              localStorage.setItem('uid', user.uid);
-            } else {
-              localStorage.removeItem('authToken');
-              localStorage.removeItem('uid');
-            }
+                  const token = await user.getIdToken();
+                  localStorage.setItem('authToken', token);
+                  localStorage.setItem('uid', user.uid);
+                  try { if (user.email) localStorage.setItem('userEmail', user.email); } catch(e){}
+                } else {
+                  localStorage.removeItem('authToken');
+                  localStorage.removeItem('uid');
+                  localStorage.removeItem('userEmail');
+                }
           });
         }
       } catch (e) {
@@ -178,13 +180,36 @@
         notifications: notifSelect.value === 'enabled'
       };
       try {
-        const res = await apiRequest(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(info)
-        });
-        if (!res.ok) throw new Error('Save failed');
-        alert('Profile saved successfully.');
+          const email = getUserEmail();
+          let res = await apiRequest(`/api/profile/${encodeURIComponent(email)}`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(info)
+          });
+          if (!res.ok) {
+            // If user not found by email, try uid-based update if we have a uid
+            if (res.status === 404) {
+              const uid = localStorage.getItem('uid');
+              if (uid) {
+                const res2 = await apiRequest(`/api/profile/${encodeURIComponent(uid)}`, {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(info)
+                });
+                if (!res2.ok) {
+                  const text = await res2.text().catch(()=>null);
+                  throw new Error(res2.status + ' ' + (text || res2.statusText || 'Save failed'));
+                }
+                alert('Profile saved successfully.');
+                return;
+              }
+                // No uid available: open the login modal (if present) to let user sign in/register
+                try {
+                  const m = document.getElementById('loginModal');
+                  if (m) { m.style.display='flex'; const main = document.getElementById('mainContent'); if (main) main.classList.add('blurred'); }
+                } catch(e){}
+                throw new Error('404 User not found. Please register or sign in so a profile can be created.');
+            }
+            const text = await res.text().catch(()=>null);
+            throw new Error(res.status + ' ' + (text || res.statusText || 'Save failed'));
+          }
+          alert('Profile saved successfully.');
       } catch (e) {
         scbLog('error','Save failed:', e);
         alert('Save failed: ' + e.message);
@@ -200,9 +225,39 @@
       try { window.location.replace('/home'); } catch(e){}
     }
 
-  window.addEventListener('DOMContentLoaded', loadProfileFromServer);
+  // Ensure Firebase is ready and user is authenticated before loading profile
+  async function ensureAuthThen(fn) {
+    try {
+      const ok = await window.firebaseReady;
+      if (!ok) { /* no firebase configured, bail */ return; }
+      if (window.firebase && window.firebase.auth) {
+        const user = window.firebase.auth().currentUser;
+        if (user) { await fn(); return; }
+        // wait for auth state change once
+        function showLoginPrompt(){
+          try {
+            const m = document.getElementById('loginModal');
+            if (m) { m.style.display='flex'; const main = document.getElementById('mainContent'); if (main) main.classList.add('blurred'); return; }
+          } catch(e){}
+          try { if (window.SCB_openLoginModal) { window.SCB_openLoginModal(); return; } } catch(e){}
+          window.location.replace('/register');
+        }
+        const unsub = window.firebase.auth().onAuthStateChanged(u => {
+          try { if (u) fn(); else showLoginPrompt(); } finally { try { unsub(); } catch(e){} }
+        });
+        // timeout fallback: if nothing within 3s, show login prompt
+        setTimeout(() => { if (!window.firebase.auth().currentUser) { showLoginPrompt(); } }, 3000);
+      } else {
+        // Fallback: check token in localStorage
+        if (localStorage.getItem('authToken')) await fn(); else { const m = document.getElementById('loginModal'); if (m) { m.style.display='flex'; const main = document.getElementById('mainContent'); if (main) main.classList.add('blurred'); } else window.location.replace('/register'); }
+      }
+    } catch (e) { console.warn('ensureAuthThen failed', e); }
+  }
+
+  ensureAuthThen(loadProfileFromServer);
   // Banner for missing firebase config
   (async function showFirebaseBanner(){ try { const ok = await window.firebaseReady; if (!ok) { const b=document.createElement('div'); b.id='firebaseBanner'; b.style.cssText='background:#fff3cd;border:1px solid #ffeeba;color:#856404;padding:8px;border-radius:6px;margin:12px;'; b.textContent='Note: Firebase is not configured. Authentication and some features are disabled.'; document.body.insertBefore(b, document.body.firstChild); } } catch(e){ scbLog('warn','showFirebaseBanner failed',e); } })();
   </script>
+  <script src="/frame.js"></script>
 </body>
 </html>

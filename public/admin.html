@@ -224,8 +224,8 @@
       }
     }
 
-    // Header click toggles sort state and re-renders
-    document.addEventListener('DOMContentLoaded', () => {
+  // Header click toggles sort state and re-renders
+  document.addEventListener('DOMContentLoaded', () => {
       const header = document.getElementById('recentHeader');
       const arrow = document.getElementById('recentSortArrow');
       const searchInput = document.getElementById('boxSearchInput');
@@ -263,7 +263,7 @@
       if (clearBtn) {
         clearBtn.addEventListener('click', () => { searchInput.value = ''; applySearchFilter(); });
       }
-    // area form toggle button wiring
+  // area form toggle button wiring
     const openAreaBtn = document.getElementById('openAreaBtn');
     const areaForm = document.getElementById('areaForm');
     if (areaForm) areaForm.style.display = 'none';
@@ -474,7 +474,24 @@
   modal.style.display = 'block';
     }
 
-    window.addEventListener('DOMContentLoaded', loadBoxes);
+    // Ensure auth before loading boxes
+    async function ensureAuthThen(fn) {
+      try {
+        const ok = await window.firebaseReady;
+        if (!ok) { return; }
+        if (window.firebase && window.firebase.auth) {
+          const user = window.firebase.auth().currentUser;
+          if (user) { await fn(); return; }
+          function showLoginPrompt(){ try { const m = document.getElementById('loginModal'); if (m) { m.style.display='flex'; const main = document.getElementById('mainContent'); if (main) main.classList.add('blurred'); return; } } catch(e){} window.location.replace('/register'); }
+          const unsub = window.firebase.auth().onAuthStateChanged(u => { try { if (u) fn(); else showLoginPrompt(); } finally { try { unsub(); } catch(e){} } });
+          setTimeout(() => { if (!window.firebase.auth().currentUser) { showLoginPrompt(); } }, 3000);
+        } else {
+          if (localStorage.getItem('authToken')) await fn(); else { const m = document.getElementById('loginModal'); if (m) { m.style.display='flex'; const main = document.getElementById('mainContent'); if (main) main.classList.add('blurred'); } else window.location.replace('/register'); }
+        }
+      } catch (e) { scbLog('warn','ensureAuthThen failed', e); }
+    }
+
+    ensureAuthThen(loadBoxes);
 
     // Modal / window to show deliveries
     async function openDeliveriesWindow(areaId, serial, location) {
@@ -579,4 +596,5 @@
     #deliveriesList li strong { display:block; margin-bottom:4px; }
   </style>
 </body>
+<script src="/frame.js"></script>
 </html>

@@ -155,7 +155,16 @@ app.post('/api/profile/:email', async (req, res) => {
     try {
         const usersRef = db.collection('users');
         const snap = await usersRef.where('email', '==', req.params.email).get();
-        if (snap.empty) return res.status(404).json({ error: 'User not found' });
+        if (snap.empty) {
+            // Create a new user document keyed by Firestore auto-id, store email and provided profile fields
+            const newDoc = await db.collection('users').add({
+                email: req.params.email,
+                ...req.body,
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            });
+            return res.json({ success: true, uid: newDoc.id });
+        }
         const uid = snap.docs[0].id;
         await db.collection('users').doc(uid).set({
             ...req.body,

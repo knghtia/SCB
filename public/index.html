@@ -54,6 +54,7 @@
               const token = await user.getIdToken();
               localStorage.setItem('authToken', token);
               localStorage.setItem('uid', user.uid);
+              try { if (user.email) localStorage.setItem('userEmail', user.email); } catch(e){}
             } else {
               localStorage.removeItem('authToken');
               localStorage.removeItem('uid');
@@ -153,5 +154,6 @@
       }
     }
   </script>
+  <script src="/frame.js"></script>
 </body>
 </html>

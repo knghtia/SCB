@@ -41,10 +41,14 @@
   } catch(e) { /* ignore */ }
   function buildStyle() {
   const css = `
-  .scb-frame{display:flex;flex-direction:column;min-height:100vh;background:transparent}
+  /* Normalize page background and fonts so all pages share the home frame look */
+  body { background: none !important; margin: 0 !important; padding: 0 !important; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; }
+  .scb-frame{display:flex;flex-direction:column;min-height:100vh;background:linear-gradient(135deg,#e0f7fa,#80deea);font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif}
   .scb-navbar{background-color:#ffffffee;padding:12px 20px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 2px 6px rgba(0,0,0,0.06);z-index:999}
   .scb-navbar .brand{font-size:20px;color:#007bff;font-weight:700}
   .scb-navbar .scb-nav-links{display:flex;gap:10px;align-items:center}
+  .scb-navbar .scb-menu-btn{display:none;background:transparent;border:none;font-size:20px;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .scb-navbar .scb-nav-links.mobile-hidden{display:none}
   .scb-navbar .scb-nav-links a{display:inline-block;padding:8px 12px;border-radius:8px;text-decoration:none;color:#007bff;border:1px solid transparent;background:transparent;font-weight:600}
   .scb-navbar .scb-nav-links a:hover{background:#f0f7ff;border-color:#dbeeff}
   .scb-navbar .scb-nav-links a.active{background:#007bff;color:#fff;border-color:#007bff}
@@ -53,9 +57,17 @@
   .scb-user-area #scb-signin-btn{border:1px solid #007bff;padding:6px 10px;border-radius:6px;background:#fff}
   .scb-user-area #scb-signin-btn:hover{background:#007bff;color:#fff}
   .scb-user-area #scb-avatar-wrap a{color:green}
-  .scb-client-view{flex:1;padding:18px;box-sizing:border-box}
+  .scb-client-view{flex:1;padding:24px;box-sizing:border-box;max-width:1100px;margin:0 auto;background:transparent}
   /* hide inner page navbars to avoid duplication when appropriate */
   .scb-hidden-inner-navbar{display:none!important}
+  /* Responsive: collapse nav links into a menu on small screens */
+  @media (max-width:720px){
+    .scb-navbar{padding:10px 12px}
+    .scb-navbar .scb-nav-links{position:absolute;top:56px;left:12px;right:12px;background:#ffffffee;padding:10px;border-radius:8px;flex-direction:column;gap:6px;box-shadow:0 6px 20px rgba(11,22,45,0.08);display:none}
+    .scb-navbar .scb-menu-btn{display:inline-block}
+    .scb-navbar.open .scb-nav-links{display:flex}
+    .scb-client-view{padding:12px}
+  }
   `;
     const s = document.createElement('style'); s.type='text/css'; s.appendChild(document.createTextNode(css));
     document.head.appendChild(s);
@@ -69,14 +81,20 @@
       {label: 'Home', href: '/home'},
       {label: 'Profile', href: '/profile'},
       {label: 'Admin', href: '/admin'},
-      {label: 'History', href: '/history'}
+      {label: 'History', href: '/history'},
+      {label: 'Sign Up', href: '/signup'}
     ];
     pages.forEach(p => {
       const a = document.createElement('a'); a.href = p.href; a.textContent = p.label; a.setAttribute('data-scb-link', p.href);
-      links.appendChild(a);
+  // close mobile menu when link clicked
+  a.addEventListener('click', () => { try { const navRoot = a.closest('.scb-navbar'); if (navRoot) navRoot.classList.remove('open'); } catch(e){} });
+  links.appendChild(a);
     });
   nav.appendChild(brand);
-  nav.appendChild(links);
+    nav.appendChild(links);
+  // mobile menu button
+  const menuBtn = document.createElement('button'); menuBtn.className = 'scb-menu-btn'; menuBtn.setAttribute('aria-label','Menu'); menuBtn.innerHTML = '☰';
+  nav.appendChild(menuBtn);
   // user area (Sign In button or avatar when signed in)
   const userArea = document.createElement('div'); userArea.className = 'scb-user-area'; userArea.id = 'scb-user-area';
   const signInBtn = document.createElement('a'); signInBtn.href = '#'; signInBtn.id = 'scb-signin-btn'; signInBtn.textContent = 'Sign In'; signInBtn.style.cursor = 'pointer';
@@ -111,7 +129,8 @@
 
   function hideInnerNavbars(clientView) {
     // expanded selector to match common navbar patterns and navigation landmarks
-    const selectors = '.navbar, .nav, header, [role="navigation"], #navbar, .site-nav, .topbar, .main-nav';
+  // Don't hide small page-level `.nav` bars (they are often useful controls); target larger nav landmarks
+  const selectors = '.navbar, header, [role="navigation"], #navbar, .site-nav, .topbar, .main-nav';
     // Find nav-like elements that ended up inside the clientView (moved content)
     const inner = Array.from(clientView.querySelectorAll(selectors));
     inner.forEach(n => {
@@ -132,7 +151,7 @@
       frame.appendChild(clientView);
       // Insert frame as first child of body
       document.body.insertBefore(frame, document.body.firstChild);
-      // Move existing content into clientView
+  // Move existing content into clientView
       moveBodyContentToClientView(clientView);
       // Hide duplicate inner navbars if any
       hideInnerNavbars(clientView);
@@ -142,6 +161,11 @@
     const avatarWrap = document.getElementById('scb-avatar-wrap');
     const userEmailSpan = document.getElementById('scb-user-email');
     const logoutLink = document.getElementById('scb-logout-link');
+    const menuBtnEl = navbar.querySelector('.scb-menu-btn');
+    const linksEl = navbar.querySelector('.scb-nav-links');
+    if (menuBtnEl && linksEl) {
+      menuBtnEl.addEventListener('click', (ev) => { ev.preventDefault(); try { navbar.classList.toggle('open'); } catch(e){} });
+    }
     if (signInBtn) signInBtn.addEventListener('click', (ev) => { ev.preventDefault(); try { const m = document.getElementById('loginModal'); if (m) { m.style.display='flex'; const main = document.getElementById('mainContent'); if (main) main.classList.add('blurred'); } else { window.location.href='/register'; } } catch(e){} });
     if (logoutLink) logoutLink.addEventListener('click', (ev) => { ev.preventDefault(); try { if (window.logout) window.logout(); else { try { window.firebase.auth().signOut(); } catch(e){} window.location.replace('/home'); } } catch(e){} });
     // listen for auth state if firebase is present

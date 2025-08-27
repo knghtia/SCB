@@ -19,49 +19,7 @@
       flex-direction: column;
     }
 
-    .navbar {
-      background-color: #ffffffee;
-      padding: 15px 30px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
-    }
-
-    .navbar h1 {
-      font-size: 26px;
-      color: #007bff;
-    }
-
-    .nav-right {
-      display: flex;
-      align-items: center;
-      gap: 15px;
-    }
-
-    .sign-in-button,
-    .home-button {
-      cursor: pointer;
-      font-weight: bold;
-      color: #007bff;
-      background-color: white;
-      border: 1px solid #007bff;
-      padding: 8px 16px;
-      border-radius: 6px;
-      transition: all 0.3s ease;
-      text-decoration: none;
-    }
-
-    .sign-in-button:hover,
-    .home-button:hover {
-      background-color: #007bff;
-      color: white;
-    }
-
-    .avatar {
-      font-weight: bold;
-      color: green;
-    }
+  /* navbar removed in favor of shared /frame.js */
 
     .main-content {
       flex: 1;
@@ -173,23 +131,12 @@
 </head>
 <body>
 
-  <div class="navbar">
-    <h1>Smart Courier Box</h1>
-    <div class="nav-right">
-      <span id="signInBtn" class="sign-in-button">Sign In</span>
-      <span id="avatar" class="avatar" style="display:none;">
-        <a href="#" id="profileLink" style="text-decoration: none; color: green;">
-          👤 <span id="userEmailDisplay"></span>
-        </a> |
-        <a href="#" onclick="logout()">Logout</a>
-      </span>
-      <button onclick="home()">🏠 Home</button>
-    </div>
-  </div>
+  <!-- top navbar removed; shared frame provides consistent navbar -->
 
   <div class="main-content" id="mainContent">
     <h2>Welcome to the SCB home</h2>
     <p>Fast, secure, and smart parcel delivery with our Smart Courier Box system.</p>
+  <p style="margin-top:18px"><a href="/signup" style="padding:8px 12px;background:#007bff;color:#fff;border-radius:8px;text-decoration:none;">Create an account</a></p>
   </div>
 
   <!-- Login Modal -->
@@ -274,22 +221,17 @@
       }
     })();
 
-    const signInBtn = document.getElementById('signInBtn');
-    const avatar = document.getElementById('avatar');
     const loginModal = document.getElementById('loginModal');
     const registerModal = document.getElementById('registerModal');
     const spinner = document.getElementById('spinner');
     const mainContent = document.getElementById('mainContent');
 
-    function home() {
-      if(localStorage.getItem('authToken')) window.location.pathname = "/profile";
-      else alert("Please sign in");
+    // The shared frame provides the top Sign In and avatar UI. If the frame is not present,
+    // fall back to local elements (login modal) when sign-in is needed.
+    function openLoginModal() {
+      try { if (loginModal) { loginModal.style.display = 'flex'; if (mainContent) mainContent.classList.add('blurred'); return true; } } catch(e){}
+      return false;
     }
-
-    signInBtn.onclick = () => {
-      loginModal.style.display = 'flex';
-      mainContent.classList.add('blurred');
-    };
 
     function closeModal() {
       loginModal.style.display = 'none';
@@ -327,13 +269,14 @@
     }
 
     function updateUI(loggedIn, userEmail = '') {
-      signInBtn.style.display = loggedIn ? 'none' : 'inline-block'; 
-      avatar.style.display = loggedIn ? 'inline-block' : 'none'; 
-      if (loggedIn) {
-        document.getElementById("userEmailDisplay").textContent = userEmail;
-      } else {
-        document.getElementById("userEmailDisplay").textContent = '';
-      }
+      try {
+        const frameSignIn = document.getElementById('scb-signin-btn');
+        const frameAvatar = document.getElementById('scb-avatar-wrap');
+        const frameEmail = document.getElementById('scb-user-email');
+        if (frameSignIn) frameSignIn.style.display = loggedIn ? 'none' : 'inline-block';
+        if (frameAvatar) frameAvatar.style.display = loggedIn ? 'inline-block' : 'none';
+        if (frameEmail) frameEmail.textContent = loggedIn ? (userEmail || '') : '';
+      } catch(e) { /* ignore */ }
     }
 
     // Attach auth listener after firebase is initialized

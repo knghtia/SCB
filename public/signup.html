@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign Up - Smart Courier Box</title>
+  <style>
+    :root{--accent:#007bff}
+    body{font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(135deg,#e0f7fa,#80deea); margin:0;}
+    .signup-wrap{max-width:520px;margin:56px auto;padding:24px;background:rgba(255,255,255,0.95);border-radius:12px;box-shadow:0 6px 26px rgba(11,22,45,0.08)}
+    h1{margin:0 0 8px;font-size:22px;color:var(--accent)}
+    p.lead{margin:0 0 18px;color:#334155}
+    .form-group{margin-bottom:12px}
+    label{display:block;margin-bottom:6px;font-weight:600;color:#0f172a}
+    input{width:100%;padding:10px;border:1px solid #e6eefc;border-radius:8px;font-size:14px}
+    .actions{display:flex;gap:10px;align-items:center;margin-top:14px}
+    button.primary{background:var(--accent);color:#fff;padding:10px 14px;border-radius:8px;border:none;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid var(--accent);color:var(--accent);padding:9px 12px;border-radius:8px;cursor:pointer}
+    .hint{margin-top:12px;color:#475569;font-size:13px}
+    .error{color:#b91c1c;margin-top:8px}
+    .ok{color:#047857;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="signup-wrap">
+    <h1>Create your account</h1>
+    <p class="lead">Sign up to manage your Smart Courier Box deliveries and settings.</p>
+    <form id="signupForm">
+      <div class="form-group">
+        <label for="name">Full name</label>
+        <input id="name" type="text" placeholder="Your name" autocomplete="name" required />
+      </div>
+      <div class="form-group">
+        <label for="email">Email</label>
+        <input id="email" type="email" placeholder="you@example.com" autocomplete="email" required />
+      </div>
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="Choose a password" autocomplete="new-password" required />
+      </div>
+      <div class="actions">
+        <button type="submit" class="primary">Sign up</button>
+        <button type="button" class="ghost" onclick="window.location.href='/register'">Back</button>
+        <div id="spinner" style="display:none;margin-left:8px">⏳</div>
+      </div>
+      <div id="msg" class="hint"></div>
+    </form>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script>
+    // small dev logger
+    window.SCB_DEV_LOG = window.SCB_DEV_LOG || false;
+    function scbLog(level, ...args) { if (!window.SCB_DEV_LOG) return; if (level==='debug'&&console.debug) console.debug(...args); else if(level==='warn'&&console.warn) console.warn(...args); else if(level==='error'&&console.error) console.error(...args); else console.log(...args); }
+
+    // init firebase from server-provided config (same pattern as other pages)
+    window.firebaseReady = (async function(){
+      try {
+        let r = await fetch('/config.json');
+        let cfg = null;
+        if (r.ok) cfg = await r.json();
+        if (!cfg) { r = await fetch('/api/config'); if (!r.ok) return null; cfg = await r.json(); }
+        if (cfg && cfg.apiKey) { firebase.initializeApp(cfg); return true; }
+        return null;
+      } catch (e) { scbLog('warn','Failed to load firebase config', e); return null; }
+    })();
+
+    // helper for API requests (adds id token if available)
+    async function apiRequest(url, options = {}) {
+      const token = localStorage.getItem('authToken');
+      options.headers = options.headers || {};
+      if (token) options.headers['Authorization'] = 'Bearer ' + token;
+      return fetch(url, options);
+    }
+
+    // attach auth listener to persist token when user is signed in
+    (async function attachAuth(){
+      try {
+        const ok = await window.firebaseReady;
+        if (!ok) return;
+        if (firebase && firebase.auth) {
+          firebase.auth().onAuthStateChanged(async (user) => {
+            if (user) {
+              const token = await user.getIdToken();
+              try { localStorage.setItem('authToken', token); } catch(e){}
+              try { localStorage.setItem('uid', user.uid); } catch(e){}
+              try { if (user.email) localStorage.setItem('userEmail', user.email); } catch(e){}
+            } else {
+              try { localStorage.removeItem('authToken'); } catch(e){}
+              try { localStorage.removeItem('uid'); } catch(e){}
+            }
+          });
+        }
+      } catch (e) { scbLog('warn','attachAuth failed', e); }
+    })();
+
+    document.getElementById('signupForm').onsubmit = async function(e){
+      e.preventDefault();
+      const name = document.getElementById('name').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const spinner = document.getElementById('spinner');
+      const msg = document.getElementById('msg');
+      msg.textContent = '';
+      spinner.style.display = 'inline-block';
+      try {
+        const ok = await window.firebaseReady;
+        if (!ok) { msg.textContent = 'Firebase not configured. Cannot create account.'; spinner.style.display='none'; return; }
+        if (!firebase || !firebase.auth) throw new Error('Firebase not initialized');
+        // create user
+        const cred = await firebase.auth().createUserWithEmailAndPassword(email, password);
+        scbLog('debug','User created', cred && cred.user && cred.user.email);
+        // wait for token and store
+        const user = cred.user;
+        const token = await user.getIdToken();
+        try { localStorage.setItem('authToken', token); } catch(e){}
+        try { localStorage.setItem('uid', user.uid); } catch(e){}
+        try { localStorage.setItem('userEmail', user.email); } catch(e){}
+
+        // create profile on server (server will create doc when missing)
+        try {
+          const res = await apiRequest('/api/profile/' + encodeURIComponent(user.email), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name })
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(()=>null);
+            scbLog('warn','Profile create returned', res.status, text);
+            // continue anyways
+          }
+        } catch (e) { scbLog('warn','Profile create failed', e); }
+
+        msg.className = 'ok'; msg.textContent = 'Account created — redirecting to profile...';
+        setTimeout(() => { window.location.replace('/profile'); }, 900);
+      } catch (err) {
+        scbLog('error','Signup failed', err);
+        msg.className = 'error'; msg.textContent = err && err.message ? err.message : String(err);
+      } finally { spinner.style.display = 'none'; }
+    };
+
+    // Banner: show if firebase not configured
+    (async function showFirebaseBanner(){ try { const ok = await window.firebaseReady; if (!ok) { const b = document.createElement('div'); b.id='firebaseBanner'; b.style.cssText='background:#fff3cd;border:1px solid #ffeeba;color:#856404;padding:8px;border-radius:6px;margin:12px;'; b.textContent='Note: Firebase is not configured. Authentication and some features are disabled.'; document.body.insertBefore(b, document.body.firstChild); } } catch(e){ scbLog('warn','showFirebaseBanner failed', e); } })();
+  </script>
+  <script src="/frame.js"></script>
+</body>
+</html>

@@ -92,6 +92,11 @@ app.get("/history", (req, res) =>{
 
 })
 
+// Signup page
+app.get('/signup', (req, res) => {
+    res.sendFile(path.join(publicDir, 'signup.html'));
+});
+
 // Health-check endpoint
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', uptime: process.uptime() });
@@ -153,13 +158,37 @@ app.delete('/api/boxes/:id', async (req, res) => {
 // Update user profile by email (find UID first)
 app.post('/api/profile/:email', async (req, res) => {
     try {
+        // Production: require a valid Firebase ID token and ensure the token email matches the target email.
+        if (process.env.NODE_ENV !== 'test') {
+            const authHeader = req.headers && req.headers.authorization;
+            if (!authHeader || !authHeader.startsWith('Bearer ')) return res.status(401).json({ error: 'Missing authorization token' });
+            const idToken = authHeader.split(' ')[1];
+            try {
+                const decoded = await admin.auth().verifyIdToken(idToken);
+                if (!decoded || !decoded.email) return res.status(401).json({ error: 'Invalid token' });
+                // Ensure the token email matches the requested profile email for security
+                if (String(decoded.email).toLowerCase() !== String(req.params.email).toLowerCase()) {
+                    return res.status(403).json({ error: 'Token email does not match target email' });
+                }
+            } catch (ve) {
+                return res.status(401).json({ error: 'Token verification failed', details: ve.message });
+            }
+        }
+
+        // Basic server-side validation for profile fields
+        const allowed = ['name', 'address', 'phone', 'theme', 'notifications'];
+        const payload = {};
+        Object.keys(req.body || {}).forEach(k => { if (allowed.indexOf(k) !== -1) payload[k] = req.body[k]; });
+        // simple validations
+        if (payload.name && payload.name.trim && payload.name.trim().length === 0) return res.status(400).json({ error: 'Invalid name' });
+        if (payload.phone && typeof payload.phone !== 'string') return res.status(400).json({ error: 'Invalid phone' });
+
         const usersRef = db.collection('users');
         const snap = await usersRef.where('email', '==', req.params.email).get();
         if (snap.empty) {
-            // Create a new user document keyed by Firestore auto-id, store email and provided profile fields
             const newDoc = await db.collection('users').add({
                 email: req.params.email,
-                ...req.body,
+                ...payload,
                 createdAt: admin.firestore.FieldValue.serverTimestamp(),
                 updatedAt: admin.firestore.FieldValue.serverTimestamp()
             });
@@ -167,7 +196,7 @@ app.post('/api/profile/:email', async (req, res) => {
         }
         const uid = snap.docs[0].id;
         await db.collection('users').doc(uid).set({
-            ...req.body,
+            ...payload,
             updatedAt: admin.firestore.FieldValue.serverTimestamp()
         }, { merge: true });
         res.json({ success: true });

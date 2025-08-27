@@ -94,8 +94,16 @@ class SystemState(Enum):
 
 # ====== Configuration - adjust pins and durations for your hardware ======
 BUTTON_PIN = 17              # GPIO pin for the physical button (BCM numbering)
-ACTUATOR_PIN = 27            # GPIO pin to drive the actuator relay
+ACTUATOR_PIN = 27            # If single-pin: relay trigger; if H-bridge: EN/PWM pin
 ACTUATOR_PULSE_SEC = 0.6     # how long to drive actuator to toggle (open/close)
+
+# H-bridge mode (e.g., DRV8231A): set to 'hbridge' and assign a DIR pin.
+# Add 'solenoid' for one-pin spring-return lock: open() pulses, close() no-op.
+ACTUATOR_MODE = 'solenoid'   # 'single', 'hbridge', or 'solenoid'
+ACTUATOR_DIR_PIN = 22        # used only for 'hbridge'
+ACTUATOR_OPEN_SEC = 4.0
+ACTUATOR_CLOSE_SEC = 4.0     # run time to fully close
+
 SCAN_TIMEOUT = 30            # seconds to wait while scanning
 OLED_I2C_ADDR = 0x3C         # common SSD1306 I2C address
 MASTER_CODE = '8080'
@@ -105,30 +113,46 @@ SER_ID = 4
 
 
 class PhysicalActuator:
-    def __init__(self, pin=ACTUATOR_PIN):
+    def __init__(self, pin=ACTUATOR_PIN, dir_pin=None, mode: str = ACTUATOR_MODE):
         self.pin = pin
+        self.dir_pin = dir_pin
+        self.mode = mode if (mode in ('single', 'hbridge', 'solenoid') and (mode != 'hbridge' or dir_pin is not None)) else 'single'
         self._using_gpiozero = False
-        if GPIO_AVAILABLE:
-            try:
-                from gpiozero import OutputDevice
+        self.dev = None
+        self.dir_dev = None
+
+        if not GPIO_AVAILABLE:
+            return
+
+        try:
+            from gpiozero import OutputDevice
+            if self.mode == 'single':
                 self.dev = OutputDevice(pin)
-                self._using_gpiozero = True
-            except Exception:
-                try:
-                    import RPi.GPIO as GPIO
-                    self.GPIO = GPIO
-                    GPIO.setmode(GPIO.BCM)
+            else:
+                self.en_dev = OutputDevice(pin)   # EN/PWM (we drive full speed)
+                self.dir_dev = OutputDevice(dir_pin)
+            self._using_gpiozero = True
+        except Exception:
+            try:
+                import RPi.GPIO as GPIO
+                self.GPIO = GPIO
+                GPIO.setmode(GPIO.BCM)
+                if self.mode == 'single':
                     GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
-                except Exception:
-                    log.warning('GPIO available but failed to initialize actuator')
-                    self.dev = None
-        else:
-            self.dev = None
+                else:
+                    GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)       # EN
+                    GPIO.setup(dir_pin, GPIO.OUT, initial=GPIO.LOW)   # DIR
+            except Exception:
+                log.warning('GPIO available but failed to initialize actuator')
 
     def pulse(self, duration=ACTUATOR_PULSE_SEC):
         log.info('Actuator pulse %ss', duration)
         if not GPIO_AVAILABLE:
             log.warning('GPIO not available; skipping actuator pulse')
+            return
+        if self.mode != 'single':
+            # Fallback behavior if called in hbridge mode: brief enable with current DIR
+            self._drive_enabled(duration=duration)
             return
         try:
             if self._using_gpiozero:
@@ -141,6 +165,64 @@ class PhysicalActuator:
                 self.GPIO.output(self.pin, self.GPIO.LOW)
         except Exception as e:
             log.exception('Failed to pulse actuator: %s', e)
+
+    def open(self, duration=ACTUATOR_OPEN_SEC):
+        if self.mode == 'hbridge':
+            self._drive_dir(dir_high=True, duration=duration)
+            return
+        if self.mode == 'solenoid':
+            # Energize coil briefly to unlatch/open
+            self.pulse(duration=max(0.2, ACTUATOR_PULSE_SEC))
+            return
+        # 'single' legacy: pulse a toggling driver
+        self.pulse(duration=ACTUATOR_PULSE_SEC)
+
+    def close(self, duration=ACTUATOR_CLOSE_SEC):
+        if self.mode == 'hbridge':
+            self._drive_dir(dir_high=False, duration=duration)
+            return
+        if self.mode == 'solenoid':
+            # Spring returns; locked when unpowered
+            log.info('Solenoid close: no-op (locked unpowered)')
+            return
+        # 'single' legacy: pulse a toggling driver
+        self.pulse(duration=ACTUATOR_PULSE_SEC)
+
+    # --- helpers for hbridge ---
+    def _drive_dir(self, dir_high: bool, duration: float):
+        if not GPIO_AVAILABLE:
+            log.warning('GPIO not available; skipping drive')
+            return
+        try:
+            if self._using_gpiozero:
+                if dir_high:
+                    self.dir_dev.on()
+                else:
+                    self.dir_dev.off()
+                self.en_dev.on()
+                time.sleep(duration)
+                self.en_dev.off()
+            else:
+                self.GPIO.output(self.dir_pin, self.GPIO.HIGH if dir_high else self.GPIO.LOW)
+                self.GPIO.output(self.pin, self.GPIO.HIGH)  # EN on
+                time.sleep(duration)
+                self.GPIO.output(self.pin, self.GPIO.LOW)   # EN off
+        except Exception as e:
+            log.exception('Failed to drive actuator: %s', e)
+
+    def _drive_enabled(self, duration: float):
+        # Enable output for a duration using current DIR state
+        try:
+            if self._using_gpiozero:
+                self.en_dev.on()
+                time.sleep(duration)
+                self.en_dev.off()
+            else:
+                self.GPIO.output(self.pin, self.GPIO.HIGH)
+                time.sleep(duration)
+                self.GPIO.output(self.pin, self.GPIO.LOW)
+        except Exception as e:
+            log.exception('Failed to enable actuator: %s', e)
 
 
 class PhysicalButton:
@@ -265,7 +347,9 @@ class SmartCourierBoxApp:
         self.state = SystemState.READY
         self.generated_code = None
         self.camera = CameraScanner()
-        self.actuator = PhysicalActuator()
+        # Initialize actuator for current mode
+        dir_pin = ACTUATOR_DIR_PIN if ACTUATOR_MODE == 'hbridge' else None
+        self.actuator = PhysicalActuator(pin=ACTUATOR_PIN, dir_pin=dir_pin, mode=ACTUATOR_MODE)
         self.oled = OLEDDisplay()
         self.button = PhysicalButton(callback=self.on_button)
         self.lock = threading.Lock()
@@ -368,8 +452,8 @@ class SmartCourierBoxApp:
         # valid email -> generate pickup code and display QR
         self.generate_pickup_code()
         self.show_pickup_qr()
-        # lock box using actuator
-        self.actuator.pulse()
+        # lock box using actuator (drive to "closed" end)
+        self.actuator.close()
         self.update_state(SystemState.CODE_GENERATED)
 
     def _scan_pickup_flow(self):
@@ -388,9 +472,9 @@ class SmartCourierBoxApp:
 
         log.info('Pickup scan content -> %s', decoded_plain)
         if decoded_plain == self.generated_code or decoded_plain == MASTER_CODE:
-            # success: open box
+            # success: open box (drive to "open" end)
             self.camera.release()
-            self.actuator.pulse()
+            self.actuator.open()
             self.update_state(SystemState.OPENED)
             time.sleep(3)
             self.generated_code = None

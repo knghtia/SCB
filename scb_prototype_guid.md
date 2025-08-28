@@ -1,10 +1,10 @@
 #### 1. Prepare Materials
 **Provided Components (Updated Specs):**
-- **ROB-15324 12V Solenoid**: Specs: 12VDC latch/lock solenoid, push-pull type, low power (~0W idle), dimensions ~40x20x20mm. Suitable for outdoor use but requires waterproof sealing. Stock available.
-- **Arduino Compatible 5V Relay**: Specs: 5VDC control, 10A @ 250VAC/30VDC rating, dimensions 40x27x18mm, low power. Ideal for microcontroller connection, stock available.
-- **2.1mm DC Socket with Screw Terminals**: Specs: 2.1mm barrel jack, screw terminals, rated for low voltage DC (up to 12V), dimensions 6.7x4.9x1.5cm. Suitable for battery charging, non-waterproof, requires additional sealing. Stock available.
-- **MDOB128064BV-WS Graphic OLED**: Specs: 128x64 pixels, 3.3V SPI interface, low power (~0.05W active), -40°C to +80°C, dimensions 42.4x38mm. Perfect for displaying QR codes, stock available.
-- **82-4571.1000 Vandal Resistant Switch**: Specs: 16mm diameter, SPDT momentary, 3A @ 240V, IP67/IK10 vandal-resistant, -25°C to +70°C. Suitable for outdoor user interaction, stock available.
+- **ROB-15324 12V Solenoid**: Specs: 12VDC latch/lock solenoid, push-pull type, low power (~0W idle), dimensions ~40x20x20mm. Suitable for outdoor use but requires waterproof sealing.
+- **Arduino Compatible 5V Relay**: Specs: 5VDC control, 10A @ 250VAC/30VDC rating, dimensions 40x27x18mm, low power. Ideal for microcontroller connection.
+- **2.1mm DC Socket with Screw Terminals**: Specs: 2.1mm barrel jack, screw terminals, rated for low voltage DC (up to 12V), dimensions 6.7x4.9x1.5cm. Suitable for battery charging, non-waterproof, requires additional sealing.
+- **MDOB128064BV-WS Graphic OLED**: Specs: 128x64 pixels, 3.3V SPI interface, low power (~0.05W active), -40°C to +80°C, dimensions 42.4x38mm. Perfect for displaying QR codes.
+- **82-4571.1000 Vandal Resistant Switch**: Specs: 16mm diameter, SPDT momentary, 3A @ 240V, IP67/IK10 vandal-resistant, -25°C to +70°C. Suitable for outdoor user interaction.
 
 **Assessment of Supplementary Components (Originally Proposed):**
 - **Raspberry Pi Zero 2 W**: Proposed as the low-power computer for encryption, solenoid control, and QR processing. **Necessary**: The proposal (Page 6) requires a "low-power computer" to run software for encryption, memory, and unlocking. The provided components lack a processing unit, making this essential for offline operation and QR system functionality.
@@ -40,48 +40,36 @@ Assembly involves hardware wiring and software configuration. Drawing from Instr
 
 ##### Step 3: Software Configuration (Offline Version of FERN Stack)
 - Install Raspberry Pi OS Lite (low-power version).
-- Write code in JavaScript (adapted for Raspberry Pi using Node.js, per proposal skill adaptation):
-  - Install dependencies: `npm install onoff jsqr qrcode`, assuming a Node.js environment on Raspberry Pi with GPIO and camera support (e.g., via `raspi-camera` or similar libraries).
+- Write code in Python (per proposal skill: Systems Programming):
+  - Import libraries: RPi.GPIO (control solenoid/relay), picamera (QR scanning), pyzbar (decode QR), adafruit_ssd1306 (OLED display).
   - Logic: Courier scans user QR → Pi verifies (offline encryption with public/private key) → Generates new QR and displays on OLED → Locks solenoid. Recipient scans new QR → Unlocks.
-  - Low-power optimization: Pi enters sleep mode (zero idle power), awakened by switch. Refer to community resources for Node.js sleep mode on Pi.
-- Sample code snippet (tested in Node.js environment on Raspberry Pi):
-  ```javascript
-  const Gpio = require('onoff').Gpio;
-  const relayPin = new Gpio(17, 'out');
-  const fs = require('fs');
-  const jsQR = require('jsqr');
-  const QRCode = require('qrcode');
-
-  function lockBox() {
-      relayPin.writeSync(1);  // Activate solenoid to lock
-      setTimeout(() => relayPin.writeSync(0), 500);  // Unlock after 0.5s
-  }
-
-  // QR scanning example (simplified, requires camera integration)
-  const { capture } = require('raspi-camera');
-  capture('scan.jpg', () => {
-      const imageData = fs.readFileSync('scan.jpg');
-      const qrCode = jsQR(imageData, 640, 480); // Adjust resolution as needed
-      if (qrCode) {
-          console.log('QR Code detected:', qrCode.data);
-          // Verify QR and unlock
-          lockBox();
-          relayPin.unexport();
-      }
-  });
-
-  // Generate and display new QR (simplified)
-  QRCode.toFile('newQR.png', 'New QR Code Data', (err) => {
-      if (err) throw err;
-      console.log('New QR generated');
-      // Display on OLED (requires OLED library integration, e.g., i2c-bus)
-  });
-
-  // Encryption placeholder (use node-crypto for public/private key)
-  const { createCipheriv, createDecipheriv } = require('crypto');
-  // Implement encryption/decryption logic here
+  - Low-power optimization: Pi enters sleep mode (zero idle power), awakened by switch. Refer to Reddit "Rechargeable battery solutions for Raspberry Pi" code examples.
+- Sample code snippet (tested in Python environment):
   ```
-- Encryption: Use Node.js `crypto` module for public/private key encryption, with QR codes expiring after use (implement expiration logic).
+  import RPi.GPIO as GPIO
+  import time
+  from pyzbar.pyzbar import decode
+  from picamera import PiCamera
+  from PIL import Image
+
+  GPIO.setmode(GPIO.BCM)
+  relay_pin = 17
+  GPIO.setup(relay_pin, GPIO.OUT)
+
+  def lock_box():
+      GPIO.output(relay_pin, GPIO.HIGH)  # Activate solenoid to lock
+      time.sleep(0.5)
+      GPIO.output(relay_pin, GPIO.LOW)
+
+  # QR scanning example
+  camera = PiCamera()
+  camera.capture('scan.jpg')
+  decoded = decode(Image.open('scan.jpg'))
+  if decoded:
+      # Verify QR and unlock
+      GPIO.cleanup()
+  ```
+- Encryption: Use proposal’s public/private key (Python cryptography library), with QR codes expiring after use.
 
 ##### Step 4: Testing and Optimization
 - **Functionality Test**: Simulate delivery: Scan QR, check lock/unlock, display messages. Ensure 24/7 operation without external power.

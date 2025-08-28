@@ -110,26 +110,38 @@ function handleEmailScanInput(val) {
   try { const dec = atob(val); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dec)) { encoded = val; } else { encoded = btoa(val); } } catch(e) { encoded = btoa(val); }
   generatedCode = generatePickupCode();
   // Draw representation of the pickup code on the canvas (higher-DPI for phone cameras)
-  try {
-    const payload = `PICKUP:${generatedCode}`;
-    const uiSize = 360; // larger on-screen size to improve phone camera detection
-    const fullscreenSize = 900; // very large render for fullscreen preview
-    if (typeof generateQrToCanvas === 'function') {
-      generateQrToCanvas(qrCanvas, payload, { size: uiSize, padding: 8 });
-      // also render into fullscreen canvas if available
-      const fs = document.getElementById('qrFullscreenCanvas');
-      if (fs && fs.getContext) {
-        try { generateQrToCanvas(fs, payload, { size: fullscreenSize, padding: 12 }); } catch (e) {}
+  (async function() {
+    try {
+      const payload = `PICKUP:${generatedCode}`;
+      const uiSize = 360; // larger on-screen size to improve phone camera detection
+      const fullscreenSize = 900; // very large render for fullscreen preview
+      // helper that tolerates both sync and promise-based encoders
+      async function drawMaybeAsync(targetCanvas, text, options) {
+        if (!targetCanvas || !targetCanvas.getContext) return;
+        try {
+          const result = generateQrToCanvas && typeof generateQrToCanvas === 'function'
+            ? generateQrToCanvas(targetCanvas, text, options)
+            : null;
+          if (result && typeof result.then === 'function') {
+            await result;
+          } else if (!result) {
+            // fallback to fake renderer if library did not draw
+            if (typeof renderFakeQr === 'function') renderFakeQr(targetCanvas, text, options);
+          }
+        } catch (e) {
+          // fallback to fake renderer on any error
+          try { if (typeof renderFakeQr === 'function') renderFakeQr(targetCanvas, text, options); } catch (ee) {}
+        }
       }
-    } else {
-      // fallback
-      renderFakeQr(qrCanvas, payload, { size: uiSize, padding: 8 });
+
+      await drawMaybeAsync(qrCanvas, payload, { size: uiSize, padding: 8 });
       const fs = document.getElementById('qrFullscreenCanvas');
-      if (fs && fs.getContext) {
-        try { renderFakeQr(fs, payload, { size: fullscreenSize, padding: 12 }); } catch (e) {}
-      }
+      if (fs && fs.getContext) await drawMaybeAsync(fs, payload, { size: fullscreenSize, padding: 12 });
+    } catch (e) {
+      // intentionally silent; UI still moves to generated state below
     }
-  } catch (e) {}
+  })();
+
   updateSystemState(SystemState.CODE_GENERATED);
   scannerView.innerHTML = '<p>Wait for the pickup code to be scanned</p>';
   logEvent(`Generated pickup code ${generatedCode}`);
@@ -316,6 +328,22 @@ document.addEventListener('DOMContentLoaded', () => {
     controlPanel.parentNode.appendChild(logPanel);
     eventLogEl = document.getElementById('eventLog');
   }
+  // wire fullscreen preview controls
+  try {
+    const openBtn = document.getElementById('fullscreenQrBtn');
+    const overlay = document.getElementById('qrFullscreen');
+    const closeBtn = document.getElementById('closeFullscreenBtn');
+    const fsCanvas = document.getElementById('qrFullscreenCanvas');
+    if (openBtn && overlay && closeBtn) {
+      openBtn.addEventListener('click', () => {
+        overlay.style.display = 'flex';
+        // ensure the fullscreen canvas is updated visually (it should have been rendered during generation)
+        try { if (fsCanvas && fsCanvas.style) fsCanvas.style.display = 'block'; } catch(e){}
+      });
+      closeBtn.addEventListener('click', () => { overlay.style.display = 'none'; });
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) overlay.style.display = 'none'; });
+    }
+  } catch (e) {}
 });
 
 function setLed(on) {

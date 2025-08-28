@@ -598,6 +598,18 @@ app.get('/api/parcels', async (req, res) => {
 
 
 // Protect all /api routes with Firebase Auth middleware
+// Allow simulator to post debug/events without auth (helpful for local dev)
+app.post('/api/sim/events', express.json(), (req, res) => {
+    try {
+        const t = req.body && req.body.type ? String(req.body.type) : 'unknown';
+        const payload = req.body && req.body.payload ? req.body.payload : {};
+        console.log(`[SIM-EVENT] type=${t} payload=${JSON.stringify(payload)}`);
+        return res.json({ received: true });
+    } catch (e) {
+        return res.status(500).json({ error: e.message });
+    }
+});
+
 app.use('/api', authenticateToken);
 
 app.get("/p/", (req, res) => {

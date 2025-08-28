@@ -11,7 +11,8 @@ const serID = 4;
 
 let currentState = SystemState.READY;
 let generatedCode = null;
-let html5QrcodeScanner = null;
+let ledEl = null;
+let eventLogEl = null;
 
 const startBtn = document.getElementById('startBtn');
 const scanPickupBtn = document.getElementById('scanPickupBtn');
@@ -26,19 +27,18 @@ const unlockSound = document.getElementById('unlockSound');
 const lockSound = document.getElementById('lockSound');
 const MASTER_CODE = "8080";
 
-function initScanner() {
-  html5QrcodeScanner = new Html5QrcodeScanner("scannerView", {
-    fps: 10,
-    qrbox: { width: 200, height: 200 },
-    supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA]
-  }, false);
-}
-
-function isValidEmail(email) {
+function isValidEmailScanValue(val) {
+  // Accept either a plain email or a base64-encoded email (legacy QR payloads)
+  if (!val || typeof val !== 'string') return false;
+  // try decode as base64
   try {
-    const decoded = atob(email);
-    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(decoded);
-  } catch { return false; }
+    const decoded = atob(val);
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(decoded)) return true;
+  } catch (e) {
+    // not base64, fallthrough
+  }
+  // plain email match
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
 }
 
 function generatePickupCode() {
@@ -75,6 +75,7 @@ function updateSystemState(newState) {
       qrGenerator.style.display = "block";
       boxImage.src = "images/locked.png";
       lockSound.play();
+      setLed(false);
 
       break;
     case SystemState.SCANNING_PICKUP_CODE:
@@ -92,57 +93,194 @@ function updateSystemState(newState) {
       resetBtn.disabled = false;
       boxImage.src = "images/open.png";
       unlockSound.play();
+      setLed(true);
       setTimeout(resetSystem, 3000);
       break;
   }
 }
 
-async function onScanSuccess(decodedText) {
-  if (currentState === SystemState.SCANNING_EMAIL) {
-    if (isValidEmail(decodedText)) {
-      generatedCode = generatePickupCode();
-      QRCode.toCanvas(qrCanvas, "https://smart-courier-box.vercel.app/p?e=" + decodedText + "&c=" + btoa(generatedCode) + "&a=" + btoa(areaID) + "&s=" + btoa(serID), {
-        width: 180, margin: 2
-      });
-      updateSystemState(SystemState.CODE_GENERATED);
-      html5QrcodeScanner.clear();
-      scannerView.innerHTML = '<p>Wait for the pickup code to be scanned</p>';
+// Offline/manual scan handlers
+function handleEmailScanInput(val) {
+  if (!isValidEmailScanValue(val)) {
+    scannerMessage.textContent = 'Invalid email input; enter a plain email or base64-encoded email';
+    return;
+  }
+  // treat value as either plain email or base64; ensure we have a base64-encoded representation for legacy semantics
+  let encoded = val;
+  try { const dec = atob(val); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dec)) { encoded = val; } else { encoded = btoa(val); } } catch(e) { encoded = btoa(val); }
+  generatedCode = generatePickupCode();
+  // Draw simple representation of the pickup code on the canvas (no external QR libs)
+  try {
+    const payload = `PICKUP:${generatedCode}`;
+    if (typeof generateQrToCanvas === 'function') {
+      generateQrToCanvas(qrCanvas, payload, { size: 220, padding: 8 });
     } else {
-      scannerMessage.textContent = "Invalid email QR code, try again";
+      // fallback
+      renderFakeQr(qrCanvas, payload, { size: 220, padding: 8 });
     }
-  } else if (currentState === SystemState.SCANNING_PICKUP_CODE) {
-    try {
-      const decoded = atob(decodedText);
-      if (decoded === generatedCode || decoded === MASTER_CODE) {
-        html5QrcodeScanner.clear();
-        updateSystemState(SystemState.OPENED);
-      } else {
-        scannerMessage.textContent = "Invalid pickup code, try again";
+  } catch (e) {}
+  updateSystemState(SystemState.CODE_GENERATED);
+  scannerView.innerHTML = '<p>Wait for the pickup code to be scanned</p>';
+  logEvent(`Generated pickup code ${generatedCode}`);
+}
+
+// Offline QR-like renderer: draws a QR-like matrix with finder patterns and a deterministic pseudo-random payload pattern.
+function renderFakeQr(canvas, text, opts) {
+  opts = opts || {};
+  const size = opts.size || 220;
+  const padding = (typeof opts.padding === 'number') ? opts.padding : 8;
+  const modules = 21; // mimic version 1 QR size
+  const cell = Math.floor((size - padding*2) / modules);
+  canvas.width = cell * modules + padding*2;
+  canvas.height = canvas.width;
+  const ctx = canvas.getContext('2d');
+  // background
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,canvas.width, canvas.height);
+
+  // seeded RNG from text
+  let seed = 0;
+  for (let i=0;i<text.length;i++) seed = (seed * 31 + text.charCodeAt(i)) >>> 0;
+  function mulberry32(a) {
+    return function() {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  const rand = mulberry32(seed || 1);
+
+  // create a modules x modules boolean matrix
+  const matrix = new Array(modules);
+  for (let r=0;r<modules;r++) {
+    matrix[r] = new Array(modules).fill(0);
+    for (let c=0;c<modules;c++) {
+      matrix[r][c] = (rand() > 0.5) ? 1 : 0;
+    }
+  }
+
+  // draw finder pattern at three corners (top-left, top-right, bottom-left)
+  function drawFinder(r0, c0) {
+    const patterns = [
+      {size:7, inner:3}
+    ];
+    const base = 7;
+    for (let dr=0; dr<base; dr++) {
+      for (let dc=0; dc<base; dc++) {
+        let on = false;
+        // outer dark
+        if ((dr===0||dr===base-1) || (dc===0||dc===base-1)) on = true;
+        // inner light
+        if (dr===1||dr===base-2 || dc===1||dc===base-2) on = false;
+        // center dark 3x3
+        const centerStart = 2;
+        if (dr>=centerStart && dr<centerStart+3 && dc>=centerStart && dc<centerStart+3) on = true;
+        matrix[r0+dr][c0+dc] = on ? 1 : 0;
       }
-    } catch { scannerMessage.textContent = "Malformed QR code"; }
+    }
+  }
+  drawFinder(0,0);
+  drawFinder(0, modules-7);
+  drawFinder(modules-7,0);
+
+  // ensure timing patterns (alternate modules across row/col) for realism
+  for (let i=8;i<modules-8;i++) {
+    matrix[6][i] = (i%2===0)?1:0;
+    matrix[i][6] = (i%2===0)?1:0;
+  }
+
+  // embed a simple hash of the text into the matrix center area deterministically
+  const hash = seed;
+  for (let i=0;i<16;i++) {
+    const bit = (hash >> i) & 1;
+    const r = Math.floor(modules/2) - 2 + Math.floor(i/4);
+    const c = Math.floor(modules/2) - 2 + (i%4);
+    if (r>=0 && r<modules && c>=0 && c<modules) matrix[r][c] = bit ? 1 : 0;
+  }
+
+  // draw modules
+  const start = padding;
+  ctx.fillStyle = '#000000';
+  for (let r=0;r<modules;r++) {
+    for (let c=0;c<modules;c++) {
+      if (matrix[r][c]) {
+        const x = start + c*cell;
+        const y = start + r*cell;
+        ctx.fillRect(x, y, cell, cell);
+      }
+    }
+  }
+
+  // draw code text below the canvas area inside the canvas for clarity
+  ctx.fillStyle = '#000000';
+  ctx.font = Math.max(12, Math.floor(cell*1.0)) + 'px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(text.replace(/^PICKUP:/,'').slice(0,16), canvas.width/2, canvas.height - 4);
+}
+
+function handlePickupScanInput(val) {
+  if (!val || typeof val !== 'string') {
+    scannerMessage.textContent = 'Enter the pickup code to simulate scanning';
+    return;
+  }
+  const candidate = val.trim();
+  if (candidate === generatedCode || candidate === MASTER_CODE) {
+    updateSystemState(SystemState.OPENED);
+    logEvent('Pickup code validated, box opened');
+  } else {
+    scannerMessage.textContent = 'Invalid pickup code, try again';
+    logEvent('Invalid pickup scan attempt: ' + candidate);
   }
 }
 
 function resetSystem() {
-  if (html5QrcodeScanner) html5QrcodeScanner.clear();
+  // Clear any manual inputs and UI
   scannerView.innerHTML = '<p>Click “Start Delivery” to begin.</p>';
+  qrCanvas.getContext && qrCanvas.getContext('2d') && qrCanvas.getContext('2d').clearRect(0,0,qrCanvas.width||0, qrCanvas.height||0);
+  generatedCode = null;
   updateSystemState(SystemState.READY);
+}
+
+// helper: safe clear of scanner
+async function safeClearScanner() {
+  // offline simulator: remove any leftover video elements or html5-qrcode containers
+  try {
+    const v = document.querySelector('#scannerView video');
+    if (v && v.parentNode) v.parentNode.removeChild(v);
+  } catch (e) {}
+  try {
+    const inner = document.querySelector('#scannerView .html5-qrcode');
+    if (inner && inner.parentNode) inner.parentNode.removeChild(inner);
+  } catch (e) {}
 }
 
 startBtn.addEventListener('click', () => {
   if (currentState === SystemState.READY) {
+    // show manual email input to simulate scanning an email QR
     scannerView.innerHTML = '';
-    initScanner();
-    html5QrcodeScanner.render(onScanSuccess, () => {});
+    const wrapper = document.createElement('div');
+    wrapper.style.display = 'flex'; wrapper.style.flexDirection = 'column'; wrapper.style.gap = '8px'; wrapper.style.width = '100%'; wrapper.style.maxWidth = '420px';
+    const input = document.createElement('input'); input.type = 'text'; input.placeholder = 'enter recipient email (or base64 payload)'; input.style.padding = '8px'; input.style.borderRadius='6px'; input.style.border='1px solid #ccc';
+    const btn = document.createElement('button'); btn.className='action-btn'; btn.textContent = 'Simulate Email Scan';
+    btn.addEventListener('click', () => handleEmailScanInput(input.value));
+    wrapper.appendChild(input); wrapper.appendChild(btn);
+    scannerView.appendChild(wrapper);
     updateSystemState(SystemState.SCANNING_EMAIL);
   }
 });
 
 scanPickupBtn.addEventListener('click', () => {
   if (currentState === SystemState.CODE_GENERATED) {
+    // show manual pickup code input to simulate scanning the generated QR
     scannerView.innerHTML = '';
-    initScanner();
-    html5QrcodeScanner.render(onScanSuccess, () => {});
+    const wrapper = document.createElement('div');
+    wrapper.style.display = 'flex'; wrapper.style.flexDirection = 'column'; wrapper.style.gap = '8px'; wrapper.style.width = '100%'; wrapper.style.maxWidth = '420px';
+    const input = document.createElement('input'); input.type = 'text'; input.placeholder = 'enter pickup code to simulate scan'; input.style.padding = '8px'; input.style.borderRadius='6px'; input.style.border='1px solid #ccc';
+    const btn = document.createElement('button'); btn.className='action-btn'; btn.textContent = 'Simulate Pickup Scan';
+    btn.addEventListener('click', () => handlePickupScanInput(input.value));
+    wrapper.appendChild(input); wrapper.appendChild(btn);
+    scannerView.appendChild(wrapper);
     updateSystemState(SystemState.SCANNING_PICKUP_CODE);
   }
 });
@@ -150,3 +288,41 @@ scanPickupBtn.addEventListener('click', () => {
 resetBtn.addEventListener('click', resetSystem);
 
 updateSystemState(SystemState.READY);
+
+// setup UI extras (LED and local event log)
+document.addEventListener('DOMContentLoaded', () => {
+  const controlPanel = document.querySelector('.control-panel');
+  if (controlPanel) {
+    const ledSpan = document.createElement('div');
+    ledSpan.style.marginBottom = '8px';
+    ledSpan.innerHTML = '<span class="led" id="simLed"></span><strong>Lock State</strong>';
+    controlPanel.parentNode.insertBefore(ledSpan, controlPanel);
+    ledEl = document.getElementById('simLed');
+
+    const logPanel = document.createElement('div');
+    logPanel.className = 'log-panel';
+    logPanel.innerHTML = '<label>Event Log</label><textarea id="eventLog" readonly></textarea>';
+    controlPanel.parentNode.appendChild(logPanel);
+    eventLogEl = document.getElementById('eventLog');
+  }
+});
+
+function setLed(on) {
+  if (!ledEl) return;
+  if (on) ledEl.classList.add('on'); else ledEl.classList.remove('on');
+}
+
+function logEvent(msg) {
+  try {
+    const ts = new Date().toISOString();
+    if (eventLogEl) {
+      eventLogEl.value = `[${ts}] ${msg}\n` + eventLogEl.value;
+    }
+    console.log('[SIM]', msg);
+  } catch (e) {}
+}
+
+// offline simulator: no network calls
+function emitEventToServer() {
+  // intentionally no-op
+}

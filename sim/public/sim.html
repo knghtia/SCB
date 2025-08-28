@@ -233,6 +233,9 @@
               <canvas id="qrCanvas"></canvas>
             </div>
             <p>Please scan this QR code to open the box</p>
+            <div style="text-align:center; margin-top:8px;">
+              <button class="action-btn" id="fullscreenQrBtn">Open Large Preview for Phone</button>
+            </div>
           </div>
 
           <div class="control-panel">
@@ -247,6 +250,14 @@
 
   <audio id="unlockSound" src="sounds/unlock.mp3" preload="auto"></audio>
   <audio id="lockSound" src="sounds/lock.mp3" preload="auto"></audio>
+
+  <!-- Fullscreen QR overlay for easier phone scanning -->
+  <div id="qrFullscreen" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.9);align-items:center;justify-content:center;z-index:9999;">
+    <div style="position:relative;">
+      <button id="closeFullscreenBtn" style="position:absolute;right:-10px;top:-10px;background:#fff;border-radius:50%;width:36px;height:36px;border:none;cursor:pointer;">✕</button>
+      <canvas id="qrFullscreenCanvas" style="background:#fff;border-radius:8px;display:block;max-width:92vw;max-height:92vh;width:auto;height:auto;"></canvas>
+    </div>
+  </div>
 
   <!-- Offline simulator: load local QR encoder wrapper then sim runtime -->
   <!-- vendorized QR encoder (offline) -->

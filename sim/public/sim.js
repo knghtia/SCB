@@ -109,14 +109,25 @@ function handleEmailScanInput(val) {
   let encoded = val;
   try { const dec = atob(val); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dec)) { encoded = val; } else { encoded = btoa(val); } } catch(e) { encoded = btoa(val); }
   generatedCode = generatePickupCode();
-  // Draw simple representation of the pickup code on the canvas (no external QR libs)
+  // Draw representation of the pickup code on the canvas (higher-DPI for phone cameras)
   try {
     const payload = `PICKUP:${generatedCode}`;
+    const uiSize = 360; // larger on-screen size to improve phone camera detection
+    const fullscreenSize = 900; // very large render for fullscreen preview
     if (typeof generateQrToCanvas === 'function') {
-      generateQrToCanvas(qrCanvas, payload, { size: 220, padding: 8 });
+      generateQrToCanvas(qrCanvas, payload, { size: uiSize, padding: 8 });
+      // also render into fullscreen canvas if available
+      const fs = document.getElementById('qrFullscreenCanvas');
+      if (fs && fs.getContext) {
+        try { generateQrToCanvas(fs, payload, { size: fullscreenSize, padding: 12 }); } catch (e) {}
+      }
     } else {
       // fallback
-      renderFakeQr(qrCanvas, payload, { size: 220, padding: 8 });
+      renderFakeQr(qrCanvas, payload, { size: uiSize, padding: 8 });
+      const fs = document.getElementById('qrFullscreenCanvas');
+      if (fs && fs.getContext) {
+        try { renderFakeQr(fs, payload, { size: fullscreenSize, padding: 12 }); } catch (e) {}
+      }
     }
   } catch (e) {}
   updateSystemState(SystemState.CODE_GENERATED);

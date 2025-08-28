@@ -12,9 +12,26 @@
     // Prefer a real encoder if vendorized locally as `QRCode` (common API `toCanvas`).
     if (global.QRCode && typeof global.QRCode.toCanvas === 'function') {
       try {
-        // The upstream library supports both callback and promise styles.
-        const rv = global.QRCode.toCanvas(canvas, text, opts);
-        return rv;
+        // map our opts.size -> width for the upstream API and scale for DPR so
+        // camera scanners see crisp modules on Retina displays.
+        var size = opts.size || opts.width || 220;
+        var margin = (typeof opts.padding === 'number') ? opts.padding : opts.margin;
+        if (typeof margin === 'number') opts.margin = margin; // keep margin if provided
+        // device pixel ratio handling: draw at DPR * size to keep sharpness
+        var dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+        // give the library a high-resolution width; we'll force CSS size to `size` px
+        opts.width = Math.max(21, Math.floor(size * dpr));
+        try { canvas.style.width = size + 'px'; canvas.style.height = size + 'px'; } catch (e) {}
+
+        // The upstream API supports both promise and callback forms. Normalize to Promise.
+        var maybePromise = global.QRCode.toCanvas(canvas, text, opts, function(err) {
+          if (err) {
+            // ignore callback error here; allow fallback later
+          }
+        });
+        // If it returned a Promise, return that so callers can await.
+        if (maybePromise && typeof maybePromise.then === 'function') return maybePromise;
+        return; // library drew into canvas via callback-style; we're done
       } catch (e) {
         // fallthrough to other options
       }

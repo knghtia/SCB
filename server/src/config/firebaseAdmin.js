@@ -8,15 +8,21 @@ if (process.env.NODE_ENV === 'test') {
     initializeApp: () => {},
     credential: { cert: () => ({}) },
     // mock firestore API used by tests and signup path
-    firestore: () => ({
-      collection: () => ({
-        where: () => ({ get: async () => ({ empty: true, docs: [] }) }),
-        doc: () => ({
-          collection: () => ({ add: async () => ({}) }),
-          set: async () => ({})
+    firestore: (() => {
+      const fn = () => ({
+        collection: () => ({
+          where: () => ({ get: async () => ({ empty: true, docs: [] }) }),
+          doc: () => ({
+            collection: () => ({ add: async () => ({}) }),
+            set: async () => ({})
+          })
         })
-      })
-    }),
+      });
+      fn.FieldValue = {
+        serverTimestamp: () => ({ _mockedServerTimestamp: true })
+      };
+      return fn;
+    })(),
     // mock auth API for createUser
     auth: () => ({
       createUser: async ({ email, password }) => ({ uid: `test-${Math.random().toString(36).slice(2,9)}`, email })

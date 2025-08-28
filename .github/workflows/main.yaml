@@ -24,10 +24,21 @@ jobs:
       # Build step removed due to client-side Firebase usage
       - name: Run tests (if present)
         run: |
+          # Run root tests if defined
           if npm run | grep -q test; then
-            npm test
+            npm test --if-present
           else
-            echo "No test script defined."
+            echo "No root test script defined."
+          fi
+
+      - name: Run server tests
+        working-directory: server
+        run: |
+          if [ -f package.json ]; then
+            npm ci || npm install
+            npm test --if-present
+          else
+            echo "No server package.json found."
           fi
       - name: Run lint (if present)
         run: |

@@ -27,16 +27,28 @@
   <div style="margin-top:12px">
   <button id="openFormBtn" onclick="toggleForm()">+ Add SCB</button>
   <button id="openReportBtn" onclick="toggleReportForm()">Report</button>
-  <button id="openAreaBtn" type="button" style="margin-left:8px;">+ Add Area</button>
     <div style="display:inline-block; margin-left:12px; vertical-align:middle;">
-      <input id="boxSearchInput" type="text" placeholder="Search Box ID (00-00000004) or Area ID (00)" style="padding:8px; border:1px solid #ddd; border-radius:6px; width:260px;" />
+      <input id="boxSearchInput" type="text" placeholder="Search Box ID (0000-00000004) or Post Code" style="padding:8px; border:1px solid #ddd; border-radius:6px; width:260px;" />
       <button id="boxSearchClear" style="margin-left:8px;">Clear</button>
     </div>
     <button id="refreshBtn" type="button" style="float:right; margin-right:6px;">Refresh</button>
-    <div id="boxForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:360px;">
-      <label>Area code (2 digits)</label>
-  <input id="areaCodeInput" type="text" maxlength="2" style="width:80px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      <div style="margin-top:8px; display:flex; gap:8px;">
+    <div id="boxForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:460px;">
+      <label>Post Code (4 digits)</label>
+      <input id="postCodeInput" type="text" maxlength="4" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      
+      <label style="display:block; margin-top:8px;">Street Number</label>
+      <input id="streetNumInput" type="text" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      
+      <label style="display:block; margin-top:8px;">Street Name</label>
+      <input id="streetNameInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      
+      <label style="display:block; margin-top:8px;">City</label>
+      <input id="cityInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      
+      <label style="display:block; margin-top:8px;">Location Description</label>
+      <textarea id="locationDescInput" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; height:80px;" placeholder="e.g., Next to main entrance, Behind reception desk"></textarea>
+      
+      <div style="margin-top:12px; display:flex; gap:8px;">
         <button onclick="createBox()">Create Box</button>
         <button onclick="toggleForm(true)">Cancel</button>
       </div>
@@ -58,28 +70,17 @@
       </div>
       <div id="reportMsg" style="margin-top:8px;color:#d00"></div>
     </div>
-    <div id="areaForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:460px;">
-      <label style="display:block; margin-top:6px;">Area Id (2 digits)</label>
-      <input id="areaIdInput" type="text" maxlength="2" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      <label style="display:block; margin-top:8px;">Location (display name)</label>
-      <input id="areaLocationInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      <div style="margin-top:8px; display:flex; gap:8px;">
-        <button onclick="createArea()">Create Area</button>
-        <button onclick="toggleAreaForm(true)">Cancel</button>
-      </div>
-      <div id="areaMsg" style="margin-top:8px;color:#d00"></div>
-    </div>
+
   </div>
 
   <table id="boxesTable">
     <thead>
       <tr>
-        <th>ID</th>
-        <th>Serial</th>
-  <th>Location</th>
-  <th id="statusHeader" style="cursor:pointer">Status <span id="statusSortArrow" style="font-size:12px;margin-left:6px"></span></th>
-  <th id="recentHeader" style="cursor:pointer">Recent Delivery <span id="recentSortArrow" style="font-size:12px;margin-left:6px"></span></th>
-        <th>Area ID</th>
+        <th>Box ID</th>
+        <th>Location</th>
+        <th id="statusHeader" style="cursor:pointer">Status <span id="statusSortArrow" style="font-size:12px;margin-left:6px"></span></th>
+        <th id="recentHeader" style="cursor:pointer">Recent Delivery <span id="recentSortArrow" style="font-size:12px;margin-left:6px"></span></th>
+        <th>Actions</th>
       </tr>
     </thead>
     <tbody><tr><td class="empty" colspan="6">Loading...</td></tr></tbody>
@@ -149,14 +150,11 @@
   function renderBoxes(data) {
       const tbody = document.querySelector('#boxesTable tbody');
       if (!data || !data.length) {
-        tbody.innerHTML = '<tr><td class="empty" colspan="6">No SCB boxes found.</td></tr>';
+        tbody.innerHTML = '<tr><td class="empty" colspan="5">No SCB boxes found.</td></tr>';
         return;
       }
       const rows = data.map(b => {
         const id = b.id || '';
-        const serial = b.serialNumber || b.serial || '';
-        const location = b.location || b.address || '';
-        const areaId = b.areaId || '';
         const status = (b.status || 'working');
         const statusClass = (String(status).toLowerCase() === 'issue') ? 'status-issue' : 'status-normal';
         let recent = '';
@@ -166,38 +164,74 @@
         } else {
           recent = '';
         }
-        return `<tr class="box-row" data-area="${areaId}" data-location="${(location||'').replace(/"/g,'&quot;')}" data-serial="${(serial||'').replace(/"/g,'&quot;')}" data-desc="${(b.description||'').replace(/"/g,'&quot;')}"><td>${id}</td><td>${serial}</td><td>${location}</td><td class="status-cell ${statusClass}" style="cursor:pointer;">${status}</td><td>${recent}</td><td>${areaId}</td><td><button class="delete-btn" data-id="${id}">Delete</button></td></tr>`;
+
+        // Format address data
+        const address = b.address || {};
+        const displayCity = address.city || '';
+        const fullAddress = address.streetNumber && address.streetName ? 
+          `${address.streetNumber} ${address.streetName}, ${address.city}` : displayCity;
+        
+        return `<tr class="box-row">
+          <td>${id}</td>
+          <td class="location-cell" style="cursor:pointer;" 
+              data-address="${fullAddress.replace(/"/g,'&quot;')}"
+              data-description="${(b.locationDescription||'').replace(/"/g,'&quot;')}">
+            ${displayCity}
+          </td>
+          <td class="status-cell ${statusClass}" style="cursor:pointer;"
+              data-description="${(b.description||'').replace(/"/g,'&quot;')}">
+            ${status}
+          </td>
+          <td>${recent}</td>
+          <td>
+            <button class="delete-btn" data-id="${id}">Delete</button>
+            <button onclick="showReportForm('${id}')" style="margin-left:8px;">Report</button>
+          </td>
+        </tr>`;
       });
       tbody.innerHTML = rows.join('');
-      // attach click handlers (row click -> open deliveries, but handle clicks on status and delete specially)
-      document.querySelectorAll('.box-row').forEach(r => r.addEventListener('click', async (ev) => {
-        const target = ev.target;
-        if (target && target.classList && target.classList.contains('status-cell')) {
-          const desc = r.getAttribute('data-desc') || '';
-          openDescriptionWindow(desc);
-          return;
+
+      // Attach click handlers
+      document.querySelectorAll('.box-row').forEach(r => {
+        const locationCell = r.querySelector('.location-cell');
+        const statusCell = r.querySelector('.status-cell');
+        const deleteBtn = r.querySelector('.delete-btn');
+
+        // Location click handler
+        if (locationCell) {
+          locationCell.addEventListener('click', () => {
+            const address = locationCell.getAttribute('data-address');
+            const description = locationCell.getAttribute('data-description');
+            showLocationDetails(address, description);
+          });
         }
-        if (target && target.classList && target.classList.contains('delete-btn')) {
-          ev.stopPropagation();
-          const id = target.getAttribute('data-id');
-          if (!id) return;
-          if (!confirm('Are you sure you want to delete this box? This cannot be undone.')) return;
-          try {
-            const resp = await fetch(`/api/boxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
-            const j = await resp.json();
-            if (!resp.ok) throw new Error(j && j.error ? j.error : 'Delete failed');
-            await loadBoxes();
-          } catch (e) {
-            alert('Delete failed: ' + (e.message || e));
-          }
-          return;
+
+        // Status click handler
+        if (statusCell) {
+          statusCell.addEventListener('click', () => {
+            const desc = statusCell.getAttribute('data-description') || '';
+            openDescriptionWindow(desc || 'No status description available');
+          });
         }
-        const aid = r.getAttribute('data-area');
-        const loc = r.getAttribute('data-location') || '';
-        const ser = r.getAttribute('data-serial') || '';
-        if (!aid) return;
-        await openDeliveriesWindow(aid, ser, loc);
-      }));
+
+        // Delete button handler
+        if (deleteBtn) {
+          deleteBtn.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            const id = deleteBtn.getAttribute('data-id');
+            if (!id) return;
+            if (!confirm('Are you sure you want to delete this box? This cannot be undone.')) return;
+            try {
+              const resp = await fetch(`/api/boxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+              const j = await resp.json();
+              if (!resp.ok) throw new Error(j && j.error ? j.error : 'Delete failed');
+              await loadBoxes();
+            } catch (e) {
+              alert('Delete failed: ' + (e.message || e));
+            }
+          });
+        }
+      });
     }
 
   async function loadBoxes() {
@@ -273,13 +307,16 @@
       const q = (document.getElementById('boxSearchInput').value || '').trim();
       let data = (window.boxesData || []).slice();
       if (q) {
-        if (q.indexOf('-') !== -1) {
-          const ql = q.toLowerCase();
-          data = data.filter(b => (b.id || '').toLowerCase().includes(ql));
-        } else {
-          const ql = q.toLowerCase();
-          data = data.filter(b => (b.areaId || '').toLowerCase().includes(ql));
-        }
+        const ql = q.toLowerCase();
+        data = data.filter(b => {
+          // Search by Box ID
+          if (q.indexOf('-') !== -1 && (b.id || '').toLowerCase().includes(ql)) {
+            return true;
+          }
+          // Search by Post Code (first 4 digits of the ID)
+          const postCode = b.id ? b.id.split('-')[0] : '';
+          return postCode.includes(q);
+        });
       }
       // apply sort: status sort has priority, else recent sort
       if (statusSort !== 'none') {
@@ -345,22 +382,68 @@
   window.location.replace('/home');
     }
     async function createBox() {
-      const input = document.getElementById('areaCodeInput');
+      const postCodeInput = document.getElementById('postCodeInput');
+      const streetNumInput = document.getElementById('streetNumInput');
+      const streetNameInput = document.getElementById('streetNameInput');
+      const cityInput = document.getElementById('cityInput');
+      const locationDescInput = document.getElementById('locationDescInput');
       const msg = document.getElementById('formMsg');
+      
       msg.textContent = '';
-      const val = (input.value || '').trim();
-      if (!/^\d{2}$/.test(val)) { msg.textContent = 'Enter a 2-digit area code'; return; }
+      
+      // Get and validate all inputs
+      const postCode = (postCodeInput.value || '').trim();
+      const streetNum = (streetNumInput.value || '').trim();
+      const streetName = (streetNameInput.value || '').trim();
+      const city = (cityInput.value || '').trim();
+      const locationDesc = (locationDescInput.value || '').trim();
+      
+      // Validation
+      if (!/^\d{4}$/.test(postCode)) { 
+        msg.textContent = 'Post Code must be 4 digits'; 
+        return; 
+      }
+      if (!streetNum) { 
+        msg.textContent = 'Street Number is required'; 
+        return; 
+      }
+      if (!streetName) { 
+        msg.textContent = 'Street Name is required'; 
+        return; 
+      }
+      if (!city) { 
+        msg.textContent = 'City is required'; 
+        return; 
+      }
+      if (!locationDesc) { 
+        msg.textContent = 'Location Description is required'; 
+        return; 
+      }
+      
       try {
         const res = await fetch('/api/boxes', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ areaCode: val })
+          body: JSON.stringify({
+            postCode,
+            address: {
+              streetNumber: streetNum,
+              streetName,
+              city
+            },
+            locationDescription: locationDesc
+          })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data && data.error ? data.error : 'Create failed');
-        // success: close form, clear input, refresh list
+        
+        // Clear form and reload
         toggleForm(true);
-        input.value = '';
+        postCodeInput.value = '';
+        streetNumInput.value = '';
+        streetNameInput.value = '';
+        cityInput.value = '';
+        locationDescInput.value = '';
         await loadBoxes();
       } catch (e) {
         console.error(e);
@@ -468,6 +551,7 @@
     function closeAllModals(){
       document.getElementById('deliveriesModal').style.display='none';
       document.getElementById('descriptionModal').style.display='none';
+      document.getElementById('locationModal').style.display='none';
       document.getElementById('modalBackdrop').style.display='none';
     }
     // close when clicking on backdrop
@@ -502,7 +586,7 @@
   <!-- Description modal -->
   <div id="descriptionModal" class="modal" style="display:none; z-index:1001;">
     <div class="modal-inner">
-      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>Description</h3><button onclick="closeAllModals()">Close</button></div>
+      <div style="display:flex; justify-content:space-between; align-items:center;"><h3>Status Description</h3><button onclick="closeAllModals()">Close</button></div>
       <div id="descriptionBody" style="margin-top:8px; white-space:pre-wrap; background:#fafafa; border-radius:6px; padding:12px; max-height:60vh; overflow:auto;"></div>
     </div>
   </div>
@@ -514,6 +598,51 @@
     /* deliveries list items */
     #deliveriesList li { padding:8px 6px; border-bottom:1px solid #eee; }
     #deliveriesList li strong { display:block; margin-bottom:4px; }
+
+    /* Location details modal */
+    #locationModal {
+      display: none;
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+      z-index: 1001;
+      width: min(400px, 90%);
+    }
   </style>
+
+  <!-- Location details modal -->
+  <div id="locationModal" class="modal">
+    <div class="modal-inner">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3>Location Details</h3>
+        <button onclick="closeAllModals()">Close</button>
+      </div>
+      <div id="locationDetails" style="margin-top:12px;">
+        <p><strong>Address:</strong> <span id="locationAddress"></span></p>
+        <p><strong>Description:</strong> <span id="locationDescription"></span></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function showLocationDetails(address, description) {
+      const modal = document.getElementById('locationModal');
+      const addressSpan = document.getElementById('locationAddress');
+      const descSpan = document.getElementById('locationDescription');
+      
+      addressSpan.textContent = address || 'Not provided';
+      descSpan.textContent = description || 'Not provided';
+      
+      closeAllModals();
+      const backdrop = document.getElementById('modalBackdrop');
+      backdrop.style.display = 'block';
+      modal.style.display = 'block';
+    }
+  </script>
 </body>
 </html>

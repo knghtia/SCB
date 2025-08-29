@@ -6,7 +6,7 @@ const SystemState = {
   OPENED: 'opened'
 };
 
-const areaID = "00";
+const areaID = "0000";
 const serID = 4;
 
 let currentState = SystemState.READY;

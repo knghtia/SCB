@@ -100,3 +100,16 @@ If you want, I can:
 - Create a Windows PowerShell-friendly setup script if you plan to test on Windows with a webcam.
 - Add small unit tests for the QR URL generation.
 
+Quick test: camera and QR scan
+------------------------------
+Use the standalone scanner to verify camera + QR decoding:
+
+```
+cd py
+source venv/bin/activate
+python3 qr_scan.py --timeout 30             # uses OpenCV VideoCapture(0)
+python3 qr_scan.py --timeout 30 --preview   # shows window if you have a desktop
+python3 qr_scan.py --libcamera              # fallback via libcamera-still when OpenCV capture fails
+```
+If you see "No QR detected", try better lighting, move the code closer, or use the `--libcamera` fallback on Bullseye.
+

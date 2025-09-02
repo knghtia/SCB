@@ -175,6 +175,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+  <script src="/auth.js"></script>
   <script>
     (async function(){
       try{
@@ -190,14 +191,14 @@
 
   <script>
 /* ===== Helpers ===== */
-function isLoggedIn(){ return !!localStorage.getItem('authToken'); }
+function isLoggedIn(){ return !!localStorage.getItem('uid'); }
 function currentUid(){ return localStorage.getItem('uid') || ''; }
 
 /* ===== Theme logic (with backend sync) ===== */
 async function saveThemeToProfile(theme){
   if (!isLoggedIn() || !currentUid()) return;
   try {
-    await fetch(`/api/profile/${encodeURIComponent(currentUid())}`, {
+    await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`, {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
       body: JSON.stringify({ theme })
@@ -231,7 +232,7 @@ function applyTheme(theme){
 async function fetchAndApplyThemeFromProfile(){
   if (!isLoggedIn() || !currentUid()) return null;
   try{
-    const res = await fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
+  const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
     if (!res.ok) throw new Error('profile fetch failed');
     const data = await res.json();
     if (data && data.theme){
@@ -301,15 +302,7 @@ function closeRegister() {
 }
 
 async function logout() {
-  try {
-    if (window.firebase && firebase.auth && typeof firebase.auth === 'function') {
-      await firebase.auth().signOut();
-    }
-  } catch (e) {
-    console.warn('Firebase signOut failed or not available', e);
-  }
-  localStorage.removeItem('authToken');
-  localStorage.removeItem('uid');
+  try { await SCBAuth.signOut(); } catch (e) { console.warn(e); }
   updateUI(false);
   try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch(e){}
 }
@@ -326,28 +319,12 @@ document.getElementById('loginForm').onsubmit = async function (e) {
   const email = document.getElementById('username').value;
   const password = document.getElementById('password').value;
   try {
-    const response = await fetch('/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const result = await response.json();
-    if (response.ok && result.success) {
-      localStorage.setItem('authToken', result.user);
-      if (result.uid) {
-        localStorage.setItem('uid', result.uid);
-      } else {
-        localStorage.setItem('uid', result.user);
-      }
-      closeModal();
-      updateUI(true, result.user);
-      
-      harmonizeThemeWithBackend();
-    } else {
-      alert(result.error || 'Login failed');
-    }
+  const result = await SCBAuth.signIn(email, password);
+  closeModal();
+  updateUI(true, result.email);
+  harmonizeThemeWithBackend();
   } catch (err) {
-    alert('Network error during login');
+  alert(err && err.message ? err.message : 'Login failed');
   } finally {
     spinner.style.display = 'none';
   }
@@ -368,32 +345,26 @@ document.getElementById('registerForm').onsubmit = async function (e) {
   const email = document.getElementById('regUsername').value;
   const password = document.getElementById('regPassword').value;
   try {
-    const response = await fetch('/signup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
-    });
-    const result = await response.json();
-    if (response.ok && result.success) {
-      alert('Registered successfully!');
-      if (result.uid) {
-        localStorage.setItem('uid', result.uid);
-      } else {
-        localStorage.setItem('uid', result.user);
-      }
-      await genInitQRCode(result.user);
+    const result = await SCBAuth.signUp(email, password);
+    if (result && result.success) {
+      try {
+        // auto sign-in after signup for smoother UX
+        await SCBAuth.signIn(email, password);
+      } catch (_) {}
+      localStorage.setItem('uid', result.uid || '');
+      await genInitQRCode(email);
       closeRegister();
-  
+      alert('Registered successfully! Please check your email.');
     } else {
-      alert(result.error || 'Registration failed');
+      alert('Registration failed');
     }
   } catch (err) {
-    alert('Network error during registration');
+    alert(err && err.message ? err.message : 'Registration failed');
   }
 };
 
-const token = localStorage.getItem('authToken');
-if (token) updateUI(true, token); else updateUI(false);
+const uid = localStorage.getItem('uid');
+if (uid) updateUI(true, uid); else updateUI(false);
 
 
 window.addEventListener('storage', (e) => {

@@ -133,6 +133,7 @@
   </style>
 </head>
 <body class="light-theme">
+  <script src="/auth.js"></script>
   <!-- Navbar -->
   <div class="navbar">
     <div class="nav-left">
@@ -213,7 +214,7 @@
     async function loadProfileFromServer(){
       setNavbarEmail(getUserEmail());
       try{
-        const res = await fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`);
+  const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`);
         if(!res.ok) throw new Error('Failed to fetch profile');
         const data = await res.json();
 
@@ -240,7 +241,7 @@
         notifications: document.getElementById('notifSelect').value === 'enabled'
       };
       try{
-        const res = await fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
+  const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
           method:'POST',
           headers:{ 'Content-Type':'application/json' },
           body:JSON.stringify(info)

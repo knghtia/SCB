@@ -13,6 +13,7 @@ if (process.env.NODE_ENV === 'test') {
         collection: () => ({
           where: () => ({ get: async () => ({ empty: true, docs: [] }) }),
           doc: () => ({
+            get: async () => ({ exists: false }),
             collection: () => ({ add: async () => ({}) }),
             set: async () => ({})
           })

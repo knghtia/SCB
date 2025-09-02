@@ -557,83 +557,160 @@
     loadBoxes(); 
   });
 
+  // Minimal client-side postcode functionality
+  class PostcodeSelector {
+    constructor(inputElement, onSelectCallback) {
+      this.input = inputElement;
+      this.onSelect = onSelectCallback || (() => {});
+      this.dropdown = null;
+      this.init();
+    }
+
+    init() {
+      this.input.placeholder = 'Start typing postcode, suburb, or city...';
+      this.setupEventListeners();
+      this.createDropdown();
+    }
+
+    setupEventListeners() {
+      let debounceTimer;
+      
+      this.input.addEventListener('input', (e) => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          this.handleSearch(e.target.value);
+        }, 300);
+      });
+
+      this.input.addEventListener('blur', () => {
+        setTimeout(() => this.hideDropdown(), 150);
+      });
+    }
+
+    createDropdown() {
+      this.dropdown = document.createElement('div');
+      this.dropdown.className = 'postcode-dropdown';
+      this.dropdown.style.cssText = `
+        position: absolute;
+        background: white;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        max-height: 200px;
+        overflow-y: auto;
+        z-index: 1000;
+        width: 100%;
+        display: none;
+        margin-top: 2px;
+      `;
+      
+      this.input.parentNode.style.position = 'relative';
+      this.input.parentNode.appendChild(this.dropdown);
+    }
+
+    async handleSearch(value) {
+      if (value.length < 2) {
+        this.hideDropdown();
+        return;
+      }
+
+      this.showLoading();
+      
+      try {
+        const response = await SCBAuth.fetch(`/api/postcodes?search=${encodeURIComponent(value)}&limit=10`);
+        if (!response.ok) throw new Error('Search failed');
+        
+        const postcodes = await response.json();
+        this.displayResults(postcodes || []);
+      } catch (error) {
+        console.error('Error searching postcodes:', error);
+        this.hideDropdown();
+      }
+    }
+
+    showLoading() {
+      this.dropdown.innerHTML = '<div style="padding: 10px; text-align: center; color: #666;">Loading...</div>';
+      this.dropdown.style.display = 'block';
+    }
+
+    displayResults(postcodes) {
+      if (postcodes.length === 0) {
+        this.dropdown.innerHTML = '<div style="padding: 10px; text-align: center; color: #666;">No postcodes found</div>';
+        this.dropdown.style.display = 'block';
+        return;
+      }
+
+      this.dropdown.innerHTML = '';
+      
+      postcodes.forEach(postcode => {
+        const item = document.createElement('div');
+        item.style.cssText = `
+          padding: 10px;
+          cursor: pointer;
+          border-bottom: 1px solid #eee;
+          transition: background-color 0.2s;
+        `;
+        
+        item.innerHTML = `
+          <div style="font-weight: bold; color: #333;">${postcode.postcode}</div>
+          <div style="color: #666; font-size: 0.9em;">${postcode.suburb}, ${postcode.city}</div>
+        `;
+        
+        item.addEventListener('mouseenter', () => {
+          item.style.backgroundColor = '#f8f9fa';
+        });
+        
+        item.addEventListener('mouseleave', () => {
+          item.style.backgroundColor = 'white';
+        });
+        
+        item.addEventListener('click', () => {
+          this.selectPostcode(postcode);
+        });
+
+        this.dropdown.appendChild(item);
+      });
+
+      this.dropdown.style.display = 'block';
+    }
+
+    selectPostcode(postcode) {
+      this.input.value = postcode.postcode;
+      this.hideDropdown();
+      this.onSelect(postcode);
+    }
+
+    hideDropdown() {
+      if (this.dropdown) {
+        this.dropdown.style.display = 'none';
+      }
+    }
+
+    destroy() {
+      if (this.dropdown && this.dropdown.parentNode) {
+        this.dropdown.parentNode.removeChild(this.dropdown);
+      }
+    }
+  }
+
   function initializePostcodeSelector() {
     const postcodeInput = document.getElementById('postCodeInput');
     const suburbInput = document.getElementById('suburbInput');
     const cityInput = document.getElementById('cityInput');
     
-    if (!postcodeInput) return;
-    
-    // Remove existing dropdown if any
-    const existingDropdown = postcodeInput.parentNode.querySelector('.postcode-dropdown');
-    if (existingDropdown) {
-      existingDropdown.remove();
-    }
-    
-    // Create dropdown element
-    const dropdown = document.createElement('div');
-    dropdown.className = 'postcode-dropdown';
-    dropdown.style.display = 'none';
-    postcodeInput.parentNode.appendChild(dropdown);
-    
-    let searchTimeout;
-    
-    // Search functionality
-    async function searchPostcodes(searchTerm) {
-      if (!searchTerm || searchTerm.length < 2) {
-        dropdown.style.display = 'none';
-        return;
+    if (postcodeInput) {
+      // Destroy existing selector if it exists
+      if (postcodeInput.postcodeSelector) {
+        postcodeInput.postcodeSelector.destroy();
       }
       
-      try {
-        dropdown.innerHTML = '<div style="padding: 10px; text-align: center;">Loading...</div>';
-        dropdown.style.display = 'block';
-        
-        const response = await SCBAuth.fetch(`/api/postcodes?search=${encodeURIComponent(searchTerm)}&limit=10`);
-        if (!response.ok) throw new Error('Search failed');
-        
-        const postcodes = await response.json();
-        displayResults(postcodes);
-      } catch (error) {
-        console.error('Postcode search error:', error);
-        dropdown.style.display = 'none';
-      }
-    }
-    
-    function displayResults(postcodes) {
-      if (!postcodes || postcodes.length === 0) {
-        dropdown.innerHTML = '<div style="padding: 10px; color: #666;">No postcodes found</div>';
-        return;
-      }
-      
-      dropdown.innerHTML = '';
-      postcodes.forEach(postcode => {
-        const item = document.createElement('div');
-        item.style.cssText = 'padding: 10px; cursor: pointer; border-bottom: 1px solid #eee;';
-        item.innerHTML = `<strong>${postcode.postcode}</strong> - ${postcode.suburb}, ${postcode.city}`;
-        
-        item.addEventListener('mouseenter', () => item.style.backgroundColor = '#f5f5f5');
-        item.addEventListener('mouseleave', () => item.style.backgroundColor = 'white');
-        item.addEventListener('click', () => {
-          postcodeInput.value = postcode.postcode;
-          suburbInput.value = postcode.suburb || '';
-          cityInput.value = postcode.city || '';
-          dropdown.style.display = 'none';
-        });
-        
-        dropdown.appendChild(item);
+      // Create new selector
+      postcodeInput.postcodeSelector = new PostcodeSelector(postcodeInput, (selectedPostcode) => {
+        // Auto-fill suburb and city
+        suburbInput.value = selectedPostcode.suburb || '';
+        cityInput.value = selectedPostcode.city || '';
       });
     }
-    
-    // Event listeners
-    postcodeInput.addEventListener('input', (e) => {
-      clearTimeout(searchTimeout);
-      searchTimeout = setTimeout(() => searchPostcodes(e.target.value), 300);
-    });
-    
-    postcodeInput.addEventListener('blur', () => {
-      setTimeout(() => dropdown.style.display = 'none', 150);
-    });
   }
 
     // Modal / window to show deliveries

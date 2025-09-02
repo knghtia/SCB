@@ -1,11 +1,30 @@
-const admin = require('../src/config/firebaseAdmin');
-const postcodeService = require('../src/services/postcodeService');
+const admin = require('firebase-admin');
 const fs = require('fs');
 const csv = require('csv-parser');
 const path = require('path');
 
 // Initialize Firebase Admin
 require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') });
+
+const serviceAccount = {
+    type: "service_account",
+    project_id: process.env.PROJECT_ID,
+    private_key_id: process.env.PRIVATE_KEY_ID,
+    private_key: process.env.PRIVATE_KEY ? process.env.PRIVATE_KEY.replace(/\\n/g, '\n') : undefined,
+    client_email: process.env.CLIENT_EMAIL,
+    client_id: process.env.CLIENT_ID,
+    auth_uri: "https://accounts.google.com/o/oauth2/auth",
+    token_uri: "https://oauth2.googleapis.com/token",
+    auth_provider_x509_cert_url: "https://www.googleapis.com/oauth2/v1/certs"
+};
+
+if (!admin.apps.length) {
+    admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount)
+    });
+}
+
+const db = admin.firestore();
 
 async function importPostcodesToFirestore(csvFilePath) {
     if (!fs.existsSync(csvFilePath)) {
@@ -28,16 +47,20 @@ async function importPostcodesToFirestore(csvFilePath) {
                     const postcodeData = {
                         postcode: row.postcode.toString().trim(),
                         suburb: row.suburb.toString().trim(),
-                        city: row.city.toString().trim()
+                        city: row.city.toString().trim(),
+                        searchTerms: [
+                            row.postcode.toString().toLowerCase().trim(),
+                            row.suburb.toString().toLowerCase().trim(),
+                            row.city.toString().toLowerCase().trim()
+                        ],
+                        createdAt: admin.firestore.FieldValue.serverTimestamp()
                     };
                     postcodes.push(postcodeData);
                 }
             })
             .on('end', async () => {
                 try {
-                    console.log(`Parsed ${postcodes.length} postcodes from CSV`);
-                    const imported = await postcodeService.bulkImportPostcodes(postcodes);
-                    console.log(`✅ Successfully imported ${imported} postcodes`);
+                    await batchImportPostcodes(postcodes);
                     resolve();
                 } catch (error) {
                     reject(error);
@@ -45,6 +68,29 @@ async function importPostcodesToFirestore(csvFilePath) {
             })
             .on('error', reject);
     });
+}
+
+async function batchImportPostcodes(postcodes) {
+    console.log(`Starting import of ${postcodes.length} postcodes...`);
+    
+    const batchSize = 500; // Firestore batch limit
+    let imported = 0;
+    
+    for (let i = 0; i < postcodes.length; i += batchSize) {
+        const batch = db.batch();
+        const batchData = postcodes.slice(i, i + batchSize);
+        
+        batchData.forEach((postcode) => {
+            const docRef = db.collection('postcodes').doc();
+            batch.set(docRef, postcode);
+        });
+        
+        await batch.commit();
+        imported += batchData.length;
+        console.log(`Imported ${imported}/${postcodes.length} postcodes...`);
+    }
+    
+    console.log(`✅ Successfully imported ${imported} postcodes to Firestore`);
 }
 
 // Create sample data if no CSV provided
@@ -62,9 +108,15 @@ async function createSampleData() {
         { postcode: '9010', suburb: 'Dunedin Central', city: 'Dunedin' }
     ];
 
-    console.log('Creating sample postcode data...');
-    const imported = await postcodeService.bulkImportPostcodes(samplePostcodes);
-    console.log(`✅ Successfully imported ${imported} sample postcodes`);
+    await batchImportPostcodes(samplePostcodes.map(p => ({
+        ...p,
+        searchTerms: [
+            p.postcode.toLowerCase(),
+            p.suburb.toLowerCase(),
+            p.city.toLowerCase()
+        ],
+        createdAt: admin.firestore.FieldValue.serverTimestamp()
+    })));
 }
 
 // Main execution
@@ -72,25 +124,17 @@ async function main() {
     const csvPath = process.argv[2] || path.join(__dirname, '..', '..', 'data', 'nz_postcodes.csv');
     
     try {
-        // Check if postcodes already exist
-        const hasExisting = await postcodeService.hasPostcodes();
-        if (hasExisting) {
-            console.log('Postcodes already exist in database. Use --force to overwrite.');
-            if (!process.argv.includes('--force')) {
-                return;
-            }
-        }
-
         if (fs.existsSync(csvPath)) {
-            console.log(`Importing postcodes from: ${csvPath}`);
             await importPostcodesToFirestore(csvPath);
         } else {
-            console.log('No CSV file found, creating sample data...');
+            console.log('No CSV file provided, creating sample data...');
             await createSampleData();
         }
     } catch (error) {
         console.error('Import failed:', error);
         process.exit(1);
+    } finally {
+        process.exit(0);
     }
 }
 

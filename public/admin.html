@@ -12,12 +12,41 @@
     th, td { border: 1px solid #eee; padding: 10px; text-align: left; }
     th { background-color: #fafafa; }
     .empty { padding: 16px; color: #666; }
-  .status-normal { color: #0a7a0a; font-weight:600; }
-  .status-issue { color: #a00; font-weight:600; }
+    .status-normal { color: #0a7a0a; font-weight:600; }
+    .status-issue { color: #a00; font-weight:600; }
+    
+    /* Postcode selector styles */
+    .postcode-input-container { position: relative; }
+    .postcode-dropdown {
+      position: absolute;
+      background: white;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      max-height: 300px;
+      overflow-y: auto;
+      z-index: 1000;
+      width: 100%;
+      display: none;
+      margin-top: 2px;
+    }
+    .postcode-item {
+      padding: 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #f0f0f0;
+      transition: background-color 0.2s;
+    }
+    .postcode-item:hover {
+      background-color: #f8f9fa;
+    }
   </style>
 </head>
 <body>
+  <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-firestore-compat.js"></script>
   <script src="/auth.js"></script>
+  <script src="/services/postcodeService.js"></script>
+  <script src="/components/PostcodeSelector.js"></script>
   <div class="nav">
     <button onclick="window.location.href='/profile'">Back to Profile</button>
     <button onclick="logout()">Logout</button>
@@ -34,17 +63,22 @@
     </div>
     <button id="refreshBtn" type="button" style="float:right; margin-right:6px;">Refresh</button>
     <div id="boxForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:460px;">
-      <label>Post Code (4 digits)</label>
-      <input id="postCodeInput" type="text" maxlength="4" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      <div class="postcode-input-container">
+        <label>Post Code (4 digits)</label>
+        <input id="postCodeInput" type="text" maxlength="4" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" placeholder="Start typing postcode, suburb, or city..." />
+      </div>
+      
+      <label style="display:block; margin-top:8px;">Suburb</label>
+      <input id="suburbInput" type="text" readonly style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; background:#f9f9f9;" />
+      
+      <label style="display:block; margin-top:8px;">City</label>
+      <input id="cityInput" type="text" readonly style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; background:#f9f9f9;" />
       
       <label style="display:block; margin-top:8px;">Street Number</label>
       <input id="streetNumInput" type="text" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
       
       <label style="display:block; margin-top:8px;">Street Name</label>
       <input id="streetNameInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      
-      <label style="display:block; margin-top:8px;">City</label>
-      <input id="cityInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
       
       <label style="display:block; margin-top:8px;">Location Description</label>
       <textarea id="locationDescInput" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; height:80px;" placeholder="e.g., Next to main entrance, Behind reception desk"></textarea>
@@ -168,16 +202,18 @@
 
         // Format address data
         const address = b.address || {};
+        const displaySuburb = address.suburb || '';
         const displayCity = address.city || '';
         const fullAddress = address.streetNumber && address.streetName ? 
-          `${address.streetNumber} ${address.streetName}, ${address.city}` : displayCity;
+          `${address.streetNumber} ${address.streetName}, ${displaySuburb ? displaySuburb + ', ' : ''}${displayCity}` : 
+          `${displaySuburb ? displaySuburb + ', ' : ''}${displayCity}`;
         
         return `<tr class="box-row">
           <td>${id}</td>
           <td class="location-cell" style="cursor:pointer;" 
               data-address="${fullAddress.replace(/"/g,'&quot;')}"
               data-description="${(b.locationDescription||'').replace(/"/g,'&quot;')}">
-            ${displayCity}
+            ${displaySuburb ? displaySuburb + ', ' : ''}${displayCity}
           </td>
           <td class="status-cell ${statusClass}" style="cursor:pointer;"
               data-description="${(b.description||'').replace(/"/g,'&quot;')}">
@@ -375,6 +411,7 @@
     }
     async function createBox() {
       const postCodeInput = document.getElementById('postCodeInput');
+      const suburbInput = document.getElementById('suburbInput');
       const streetNumInput = document.getElementById('streetNumInput');
       const streetNameInput = document.getElementById('streetNameInput');
       const cityInput = document.getElementById('cityInput');
@@ -385,6 +422,7 @@
       
       // Get and validate all inputs
       const postCode = (postCodeInput.value || '').trim();
+      const suburb = (suburbInput.value || '').trim();
       const streetNum = (streetNumInput.value || '').trim();
       const streetName = (streetNameInput.value || '').trim();
       const city = (cityInput.value || '').trim();
@@ -393,6 +431,10 @@
       // Validation
       if (!/^\d{4}$/.test(postCode)) { 
         msg.textContent = 'Post Code must be 4 digits'; 
+        return; 
+      }
+      if (!suburb) { 
+        msg.textContent = 'Please select a postcode from the dropdown to auto-fill suburb'; 
         return; 
       }
       if (!streetNum) { 
@@ -421,7 +463,8 @@
             address: {
               streetNumber: streetNum,
               streetName,
-              city
+              city,
+              suburb
             },
             locationDescription: locationDesc
           })
@@ -432,6 +475,7 @@
         // Clear form and reload
         toggleForm(true);
         postCodeInput.value = '';
+        suburbInput.value = '';
         streetNumInput.value = '';
         streetNameInput.value = '';
         cityInput.value = '';
@@ -504,7 +548,32 @@
   modal.style.display = 'block';
     }
 
-  window.addEventListener('DOMContentLoaded', async () => { try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}; loadBoxes(); });
+  window.addEventListener('DOMContentLoaded', async () => { 
+    try { 
+      if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); 
+    } catch(_){} 
+    
+    // Initialize postcode selector
+    initializePostcodeSelector();
+    
+    loadBoxes(); 
+  });
+
+  function initializePostcodeSelector() {
+    const postcodeInput = document.getElementById('postCodeInput');
+    const suburbInput = document.getElementById('suburbInput');
+    const cityInput = document.getElementById('cityInput');
+    
+    if (postcodeInput && window.PostcodeSelector) {
+      window.postcodeSelector = new PostcodeSelector(postcodeInput, {
+        onSelect: (selectedPostcode) => {
+          // Auto-fill suburb and city
+          suburbInput.value = selectedPostcode.suburb || '';
+          cityInput.value = selectedPostcode.city || '';
+        }
+      });
+    }
+  }
 
     // Modal / window to show deliveries
     async function openDeliveriesWindow(areaId, serial, location) {

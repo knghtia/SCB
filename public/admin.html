@@ -6,6 +6,7 @@
   <title>Admin Panel - Boxes</title>
   <style>
     body { font-family: Arial, sans-serif; padding: 24px; background: #f7f9fc; }
+  body.auth-hidden { visibility: hidden; }
     .nav { display:flex; gap:12px; margin-bottom: 16px; }
     button { padding: 8px 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
     table { border-collapse: collapse; width: 100%; margin-top: 16px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
@@ -16,7 +17,7 @@
   .status-issue { color: #a00; font-weight:600; }
   </style>
 </head>
-<body>
+<body class="auth-hidden">
   <script src="/auth.js"></script>
   <div class="nav">
     <button onclick="window.location.href='/profile'">Back to Profile</button>
@@ -88,6 +89,37 @@
   </table>
 
   <script>
+    // Simple guard to block access if user is not an admin
+    function renderAccessDenied(){
+      try { document.body.classList.remove('auth-hidden'); } catch(_){}
+      document.body.innerHTML = `
+        <div style="font-family: Arial, sans-serif; padding: 32px; max-width:820px; margin:40px auto; background:#fff; border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.12);">
+          <h2 style="margin:0 0 10px; color:#b00020;">Access denied</h2>
+          <p style="margin:0 0 14px; color:#333;">You must be an administrator to view this page.</p>
+          <div style="margin-top:16px; display:flex; gap:10px;">
+            <button onclick="window.location.href='/home'" style="padding:8px 12px; border:none; border-radius:8px; background:#555; color:#fff; font-weight:600; cursor:pointer;">Home</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function ensureAdminAndGuard(){
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
+      const uid = (function(){ try { return localStorage.getItem('uid') || ''; } catch(_) { return ''; } })();
+      if (!uid) { renderAccessDenied(); return false; }
+      try {
+        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(uid)}`);
+        if (!res.ok) { renderAccessDenied(); return false; }
+        const data = await res.json();
+        const role = ((data && data.role) || '').toString().toLowerCase();
+        if (role !== 'admin') { renderAccessDenied(); return false; }
+        try { document.body.classList.remove('auth-hidden'); } catch(_){}
+        return true;
+      } catch (_) {
+        renderAccessDenied();
+        return false;
+      }
+    }
     function formatTimestamp(ts) {
       if (!ts) return null;
       // Firestore Timestamp-like { seconds, nanos }
@@ -257,7 +289,9 @@
     }
 
     // Header click toggles sort state and re-renders
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
+      const ok = await ensureAdminAndGuard();
+      if (!ok) return;
       const header = document.getElementById('recentHeader');
       const arrow = document.getElementById('recentSortArrow');
       const searchInput = document.getElementById('boxSearchInput');
@@ -504,7 +538,12 @@
   modal.style.display = 'block';
     }
 
-  window.addEventListener('DOMContentLoaded', async () => { try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}; loadBoxes(); });
+    window.addEventListener('DOMContentLoaded', async () => {
+      const ok = await ensureAdminAndGuard();
+      if (!ok) return;
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
+      loadBoxes();
+    });
 
     // Modal / window to show deliveries
     async function openDeliveriesWindow(areaId, serial, location) {

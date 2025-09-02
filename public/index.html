@@ -15,6 +15,7 @@
 
   <!-- Load EmailJS browser SDK -->
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+  <script src="/auth.js"></script>
   
   <script>
     (async function(e){
@@ -69,8 +70,10 @@
 
       // --- Post parcel data to database ---
       try {
+        // Ensure Firebase Auth state is ready before using SCBAuth.fetch
+        try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
         // Get recipient UID by email
-        const profileRes = await fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
+  const profileRes = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
         const profile = await profileRes.json();
         const recipientId = profile.uid || null;
 
@@ -88,8 +91,8 @@
           serialNumber: atob(serID)
         };
 
-        // Post to /api/parcels
-        const res = await fetch('/api/parcels', {
+  // Post to /api/parcels
+  const res = await SCBAuth.fetch('/api/parcels', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(parcelData)

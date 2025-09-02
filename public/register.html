@@ -256,13 +256,14 @@ async function harmonizeThemeWithBackend(){
 }
 
 
-(function initTheme(){
+(async function initTheme(){
   const local = (localStorage.getItem('theme') === 'dark') ? 'dark' : 'light';
   applyTheme(local);
   
   document.getElementById('themeLight').addEventListener('click', ()=>applyTheme('light'));
   document.getElementById('themeDark').addEventListener('click',  ()=>applyTheme('dark'));
   
+  try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
   if (isLoggedIn() && currentUid()){
     fetchAndApplyThemeFromProfile();
   }
@@ -276,8 +277,9 @@ const registerModal = document.getElementById('registerModal');
 const spinner = document.getElementById('spinner');
 const mainContent = document.getElementById('mainContent');
 
-function home() {
-  if(localStorage.getItem('authToken')) window.location.pathname = "/profile";
+async function home() {
+  try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
+  if(currentUid()) window.location.pathname = "/profile";
   else alert("Please sign in");
 }
 
@@ -363,8 +365,8 @@ document.getElementById('registerForm').onsubmit = async function (e) {
   }
 };
 
-const uid = localStorage.getItem('uid');
-if (uid) updateUI(true, uid); else updateUI(false);
+const initUid = localStorage.getItem('uid');
+if (initUid) updateUI(true, (localStorage.getItem('email') || initUid)); else updateUI(false);
 
 
 window.addEventListener('storage', (e) => {

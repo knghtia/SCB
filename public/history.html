@@ -161,7 +161,7 @@
 
   <script>
     /* ========= Auth helpers ========= */
-    function isLoggedIn(){ return !!localStorage.getItem('authToken'); }
+    function isLoggedIn(){ return !!localStorage.getItem('uid'); }
     function currentUid(){ return localStorage.getItem('uid') || ''; }
 
     /* ========= Theme sync with backend (same as other pages) ========= */
@@ -210,23 +210,29 @@
       }catch(e){ console.log('Fetch theme failed:', e); return null; }
     }
 
-    (function initTheme(){
+    (async function initTheme(){
       const local = (localStorage.getItem('theme') === 'dark') ? 'dark' : 'light';
       applyTheme(local);
       document.getElementById('themeLight').addEventListener('click', ()=>applyTheme('light'));
       document.getElementById('themeDark').addEventListener('click',  ()=>applyTheme('dark'));
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
       if (isLoggedIn() && currentUid()){ fetchAndApplyThemeFromProfile(); }
     })();
 
     /* ========= Navbar UI ========= */
     const signInBtn = document.getElementById('signInBtn');
     const avatar = document.getElementById('avatar');
+    function getEmailForDisplay(){
+      try { const e = localStorage.getItem('email'); if (e) return e; } catch(e){}
+      try { if (window.SCBAuth && SCBAuth.getEmailSync) return SCBAuth.getEmailSync(); } catch(e){}
+      return '';
+    }
     function updateNavbarUI(){
-      const token = localStorage.getItem('authToken');
-      const email = token || '';
-      signInBtn.style.display = token ? 'none' : 'inline-block';
-      avatar.style.display    = token ? 'inline-block' : 'none';
-      document.getElementById('userEmailDisplay').textContent = token ? email : '';
+      const loggedIn = isLoggedIn();
+      const email = getEmailForDisplay();
+      signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
+      avatar.style.display    = loggedIn ? 'inline-block' : 'none';
+  document.getElementById('userEmailDisplay').textContent = loggedIn ? (email || '') : '';
     }
     updateNavbarUI();
 
@@ -325,7 +331,10 @@
       }
     }
 
-    window.addEventListener('DOMContentLoaded', loadHistory);
+    window.addEventListener('DOMContentLoaded', async () => {
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
+      loadHistory();
+    });
   </script>
 </body>
 </html>

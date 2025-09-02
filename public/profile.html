@@ -142,7 +142,7 @@
       <button class="nav-button" onclick="window.location.href='/history'">View History</button>
     </div>
     <div class="nav-right">
-      <span class="avatar">👤 <span id="userEmailDisplay">Guest</span></span>
+  <span class="avatar">👤 <span id="userEmailDisplay"></span></span>
       <button class="home-button" onclick="home()">🏠 Home</button>
     </div>
   </div>
@@ -190,9 +190,10 @@
   </div>
 
   <script>
-    function home(){ window.location.href='/home'; }
-    function getUserEmail(){ return localStorage.getItem('uid') || 'Guest'; }
-    function setNavbarEmail(email){ document.getElementById('userEmailDisplay').textContent = email || 'Guest'; }
+  function home(){ window.location.href='/home'; }
+  function getUserId(){ return localStorage.getItem('uid') || ''; }
+  function getUserEmail(){ return (localStorage.getItem('email') || (window.SCBAuth && SCBAuth.getEmailSync && SCBAuth.getEmailSync()) || '').trim(); }
+  function setNavbarEmail(email){ document.getElementById('userEmailDisplay').textContent = (email || ''); }
 
     let currentTheme = 'light';
     function applyTheme(theme){
@@ -212,9 +213,11 @@
     }
 
     async function loadProfileFromServer(){
-      setNavbarEmail(getUserEmail());
+  setNavbarEmail(getUserEmail());
       try{
-  const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`);
+  const uid = getUserId();
+        if (!uid) throw new Error('Not signed in');
+        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(uid)}`);
         if(!res.ok) throw new Error('Failed to fetch profile');
         const data = await res.json();
 
@@ -241,7 +244,9 @@
         notifications: document.getElementById('notifSelect').value === 'enabled'
       };
       try{
-  const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(getUserEmail())}`, {
+  const uid = getUserId();
+        if (!uid) throw new Error('Not signed in');
+        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(uid)}`, {
           method:'POST',
           headers:{ 'Content-Type':'application/json' },
           body:JSON.stringify(info)
@@ -253,9 +258,10 @@
       }
     }
 
-    window.addEventListener('DOMContentLoaded', ()=>{
-      setNavbarEmail(getUserEmail());
-      loadProfileFromServer();
+    window.addEventListener('DOMContentLoaded', async ()=>{
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
+  setNavbarEmail(getUserEmail());
+      await loadProfileFromServer();
       document.getElementById('themeLight').addEventListener('click', ()=>applyTheme('light'));
       document.getElementById('themeDark').addEventListener('click',  ()=>applyTheme('dark'));
     });

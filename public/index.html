@@ -70,6 +70,8 @@
 
       // --- Post parcel data to database ---
       try {
+        // Ensure Firebase Auth state is ready before using SCBAuth.fetch
+        try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
         // Get recipient UID by email
   const profileRes = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
         const profile = await profileRes.json();
@@ -89,7 +91,7 @@
           serialNumber: atob(serID)
         };
 
-        // Post to /api/parcels
+  // Post to /api/parcels
   const res = await SCBAuth.fetch('/api/parcels', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

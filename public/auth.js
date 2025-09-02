@@ -4,6 +4,7 @@
 window.SCBAuth = (function(){
   let initialized = false;
   let initPromise = null;
+  let authReadyPromise = null;
 
   async function ensureInit(){
     if (initialized) return true;
@@ -19,6 +20,12 @@ window.SCBAuth = (function(){
         const cfg = await res.json();
         if (!firebase.apps.length) {
           firebase.initializeApp(cfg);
+        }
+        // Create a one-time promise that resolves when initial auth state is known
+        if (!authReadyPromise) {
+          authReadyPromise = new Promise((resolve) => {
+            const unsub = firebase.auth().onAuthStateChanged(() => { try { unsub(); } catch(_){} resolve(true); });
+          });
         }
         initialized = true;
         return true;
@@ -43,6 +50,7 @@ window.SCBAuth = (function(){
     const token = await cred.user.getIdToken();
     try { localStorage.setItem('authToken', token); } catch(e) {}
     try { localStorage.setItem('uid', cred.user.uid); } catch(e) {}
+  try { localStorage.setItem('email', cred.user.email || email); } catch(e) {}
     return { uid: cred.user.uid, email: cred.user.email, token };
   }
 
@@ -72,12 +80,13 @@ window.SCBAuth = (function(){
   async function signOut(){
     await ensureInit();
     try { await firebase.auth().signOut(); } catch (e) {}
-    try { localStorage.removeItem('authToken'); localStorage.removeItem('uid'); } catch(e) {}
+  try { localStorage.removeItem('authToken'); localStorage.removeItem('uid'); localStorage.removeItem('email'); } catch(e) {}
   }
 
   async function getToken(){
     await ensureInit();
-    const user = firebase.auth().currentUser;
+  if (authReadyPromise) { try { await authReadyPromise; } catch (_) {} }
+  const user = firebase.auth().currentUser;
     if (!user) return null;
     return user.getIdToken(/* forceRefresh */ false);
   }
@@ -89,5 +98,12 @@ window.SCBAuth = (function(){
     return fetch(input, { ...init, headers });
   }
 
-  return { ensureInit, signIn, signUp, signOut, getToken, fetch: authFetch };
+  function getEmailSync(){
+    try { const e = localStorage.getItem('email'); if (e) return e; } catch(e) {}
+    try { const u = firebase.auth().currentUser; return (u && u.email) || ''; } catch(e) { return ''; }
+  }
+
+  async function ready(){ await ensureInit(); if (authReadyPromise) { try { await authReadyPromise; } catch(_) {} } return true; }
+
+  return { ensureInit, signIn, signUp, signOut, getToken, fetch: authFetch, getEmailSync, ready };
 })();

@@ -15,10 +15,56 @@
     .empty { padding: 16px; color: #666; }
   .status-normal { color: #0a7a0a; font-weight:600; }
   .status-issue { color: #a00; font-weight:600; }
+    .navbar{
+      background:#ffffffee;
+      padding:15px 30px;
+      display:flex; justify-content:space-between; align-items:center;
+      box-shadow:0 2px 6px rgba(0,0,0,.1);
+      backdrop-filter: blur(6px);
+      gap: 12px; flex-wrap: wrap;
+      margin:-24px -24px 16px; 
+    }
+    .navbar h1{ font-size:26px; color:#007bff; margin:0; white-space:nowrap; }
+    .nav-right{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+    .btn-chip{
+      cursor:pointer; font-weight:600; color:#007bff; background:#fff;
+      border:1px solid #007bff; padding:8px 16px; border-radius:6px; transition:.3s; text-decoration:none;
+    }
+    .btn-chip:hover{ background:#007bff; color:#fff; }
+    .avatar-top{ font-weight:700; color:green; white-space:nowrap; }
+    .sep { opacity:.4; }
+
+    
+    .nav { display: none !important; }
   </style>
 </head>
 <body class="auth-hidden">
   <script src="/auth.js"></script>
+
+ 
+  <div class="navbar">
+    <h1>SCB Database</h1>
+    <div class="nav-right">
+      <button class="btn-chip" onclick="window.location.href='/profile'">Back to Profile</button>
+
+      
+      <button id="adminButtonTop" class="btn-chip" style="display:none;" onclick="window.location.href='/admin'">
+        Admin Panel
+      </button>
+
+      <button class="btn-chip" onclick="window.location.href='/home'">🏠 Home</button>
+
+      
+      <span id="signInBtnTop" class="btn-chip">Sign In</span>
+      <span id="avatarTop" class="avatar-top" style="display:none;">
+        <a href="/profile" style="text-decoration:none; color:green;">
+          👤 <span id="userEmailDisplayTop"></span>
+        </a> <span class="sep">|</span>
+        <a href="#" onclick="logout()">Logout</a>
+      </span>
+    </div>
+  </div>
+
   <div class="nav">
     <button onclick="window.location.href='/profile'">Back to Profile</button>
     <button onclick="logout()">Logout</button>
@@ -678,20 +724,58 @@
     </div>
   </div>
 
+ 
   <script>
-    function showLocationDetails(address, description) {
-      const modal = document.getElementById('locationModal');
-      const addressSpan = document.getElementById('locationAddress');
-      const descSpan = document.getElementById('locationDescription');
-      
-      addressSpan.textContent = address || 'Not provided';
-      descSpan.textContent = description || 'Not provided';
-      
-      closeAllModals();
-      const backdrop = document.getElementById('modalBackdrop');
-      backdrop.style.display = 'block';
-      modal.style.display = 'block';
+    function __isLoggedInTop(){ try { return !!localStorage.getItem('uid'); } catch(_) { return false; } }
+    function __currentUidTop(){ try { return localStorage.getItem('uid') || ''; } catch(_) { return ''; } }
+    function __getEmailForDisplayTop(){
+      try { const e = localStorage.getItem('email'); if (e) return e; } catch(e){}
+      try { if (window.SCBAuth && SCBAuth.getEmailSync) return SCBAuth.getEmailSync(); } catch(e){}
+      return '';
     }
+    async function __ensureAdminButtonVisibilityTop() {
+      const btn = document.getElementById('adminButtonTop');
+      if (!btn) return;
+      if (!__isLoggedInTop() || !__currentUidTop()) { btn.style.display = 'none'; return; }
+      try {
+        if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready();
+        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(__currentUidTop())}`);
+        if (!res.ok) throw new Error('profile fetch failed');
+        const data = await res.json();
+        if (data && String(data.role).toLowerCase() === 'admin') btn.style.display = 'inline-block';
+        else btn.style.display = 'none';
+      } catch (_) { btn.style.display = 'none'; }
+    }
+    function __updateNavbarUITop(){
+      const loggedIn = __isLoggedInTop();
+      const email = __getEmailForDisplayTop();
+      const signInBtnTop = document.getElementById('signInBtnTop');
+      const avatarTop = document.getElementById('avatarTop');
+      if (signInBtnTop) signInBtnTop.style.display = loggedIn ? 'none' : 'inline-block';
+      if (avatarTop) avatarTop.style.display = loggedIn ? 'inline-block' : 'none';
+      const emailElTop = document.getElementById('userEmailDisplayTop');
+      if (emailElTop) emailElTop.textContent = loggedIn ? (email || '') : '';
+    }
+    function __wireTopSignIn(){
+      const sign = document.getElementById('signInBtnTop');
+      if (!sign) return;
+      sign.onclick = async () => {
+        alert('Please use the Home or Profile page to sign in.');
+      };
+    }
+    document.addEventListener('DOMContentLoaded', async () => {
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
+      __updateNavbarUITop();
+      __ensureAdminButtonVisibilityTop();
+      __wireTopSignIn();
+      window.addEventListener('storage', (e) => {
+        if (e.key === 'signedOutAt') {
+          __updateNavbarUITop();
+          const btn = document.getElementById('adminButtonTop');
+          if (btn) btn.style.display = 'none';
+        }
+      });
+    });
   </script>
 </body>
 </html>

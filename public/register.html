@@ -7,9 +7,7 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
 
-    
     body { min-height: 100vh; display: flex; flex-direction: column; }
-
 
     body.light-theme {
       background:
@@ -30,16 +28,18 @@
       display: flex; justify-content: space-between; align-items: center;
       box-shadow: 0 2px 6px rgba(0,0,0,0.1);
       backdrop-filter: blur(6px);
+      gap: 12px;
+      flex-wrap: wrap;
     }
-    .navbar h1 { font-size: 26px; color: #007bff; }
+    .navbar h1 { font-size: 26px; color: #007bff; white-space: nowrap; }
 
     .nav-right { display: flex; align-items: center; gap: 15px; }
 
-    .sign-in-button, .home-button {
+    .sign-in-button, .home-button, .admin-button {
       cursor: pointer; font-weight: bold; color: #007bff; background: white;
       border: 1px solid #007bff; padding: 8px 16px; border-radius: 6px; transition: .3s; text-decoration: none;
     }
-    .sign-in-button:hover, .home-button:hover { background: #007bff; color: white; }
+    .sign-in-button:hover, .home-button:hover, .admin-button:hover { background: #007bff; color: white; }
 
     .avatar { font-weight: bold; color: green; }
 
@@ -84,7 +84,6 @@
 
     .blurred { filter: blur(4px); }
 
-    
     .theme-toggle{
       position: fixed; right: 20px; bottom: 20px; z-index: 1000;
       background: #ffffffdd; border: 1px solid #007bff; border-radius: 999px;
@@ -105,6 +104,12 @@
 
   <div class="navbar">
     <h1>Smart Courier Box</h1>
+
+    <!-- Admin button (default hidden; visible only for admin role) -->
+    <button id="adminButton" class="admin-button" style="display:none;" onclick="window.location.href='/admin'">
+      Admin Panel
+    </button>
+
     <div class="nav-right">
       <span id="signInBtn" class="sign-in-button">Sign In</span>
       <span id="avatar" class="avatar" style="display:none;">
@@ -121,7 +126,6 @@
     <h2>Welcome to the SCB home</h2>
     <p>Fast, secure, and smart parcel delivery with our Smart Courier Box system.</p>
   </div>
-
 
   <div class="theme-toggle" role="group" aria-label="Theme switch">
     <button id="themeLight" class="chip active" aria-pressed="true" type="button">Light</button>
@@ -176,6 +180,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
   <script src="/auth.js"></script>
+
   <script>
     (async function(){
       try{
@@ -213,7 +218,6 @@ function applyTheme(theme){
   document.body.classList.remove('light-theme','dark-theme');
   document.body.classList.add(t + '-theme');
 
-  
   const lightBtn = document.getElementById('themeLight');
   const darkBtn  = document.getElementById('themeDark');
   if (t === 'dark'){
@@ -223,16 +227,15 @@ function applyTheme(theme){
     darkBtn.classList.remove('active');  darkBtn.setAttribute('aria-pressed','false');
     lightBtn.classList.add('active');    lightBtn.setAttribute('aria-pressed','true');
   }
-  
+
   try { localStorage.setItem('theme', t); } catch(e){}
-  
   saveThemeToProfile(t);
 }
 
 async function fetchAndApplyThemeFromProfile(){
   if (!isLoggedIn() || !currentUid()) return null;
   try{
-  const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
+    const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
     if (!res.ok) throw new Error('profile fetch failed');
     const data = await res.json();
     if (data && data.theme){
@@ -247,7 +250,6 @@ async function fetchAndApplyThemeFromProfile(){
 }
 
 async function harmonizeThemeWithBackend(){
-  
   const serverTheme = await fetchAndApplyThemeFromProfile();
   if (!serverTheme){
     const localTheme = localStorage.getItem('theme') || 'light';
@@ -255,19 +257,46 @@ async function harmonizeThemeWithBackend(){
   }
 }
 
-
 (async function initTheme(){
   const local = (localStorage.getItem('theme') === 'dark') ? 'dark' : 'light';
   applyTheme(local);
-  
+
   document.getElementById('themeLight').addEventListener('click', ()=>applyTheme('light'));
   document.getElementById('themeDark').addEventListener('click',  ()=>applyTheme('dark'));
-  
+
   try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
   if (isLoggedIn() && currentUid()){
     fetchAndApplyThemeFromProfile();
   }
 })();
+
+/* ===== Admin button visibility (role-based) ===== */
+async function ensureAdminButtonVisibility() {
+  const btn = document.getElementById('adminButton');
+  if (!btn) return;
+
+  if (!isLoggedIn() || !currentUid()) {
+    btn.style.display = 'none';
+    return;
+  }
+
+  try {
+    if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready();
+
+    const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
+    if (!res.ok) throw new Error(`profile fetch failed (${res.status})`);
+    const data = await res.json();
+
+    if (data && data.role === 'admin') {
+      btn.style.display = 'inline-block';
+    } else {
+      btn.style.display = 'none';
+    }
+  } catch (e) {
+    console.log('Admin role check failed:', e);
+    btn.style.display = 'none';
+  }
+}
 
 /* ===== Existing auth/UI logic ===== */
 const signInBtn = document.getElementById('signInBtn');
@@ -306,6 +335,9 @@ function closeRegister() {
 async function logout() {
   try { await SCBAuth.signOut(); } catch (e) { console.warn(e); }
   updateUI(false);
+  // hide admin button on logout
+  const adminBtn = document.getElementById('adminButton');
+  if (adminBtn) adminBtn.style.display = 'none';
   try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch(e){}
 }
 
@@ -313,6 +345,10 @@ function updateUI(loggedIn, userEmail = '') {
   signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
   avatar.style.display = loggedIn ? 'inline-block' : 'none';
   document.getElementById("userEmailDisplay").textContent = loggedIn ? userEmail : '';
+
+  // also hide admin button when logged out
+  const adminBtn = document.getElementById('adminButton');
+  if (adminBtn && !loggedIn) adminBtn.style.display = 'none';
 }
 
 document.getElementById('loginForm').onsubmit = async function (e) {
@@ -321,12 +357,14 @@ document.getElementById('loginForm').onsubmit = async function (e) {
   const email = document.getElementById('username').value;
   const password = document.getElementById('password').value;
   try {
-  const result = await SCBAuth.signIn(email, password);
-  closeModal();
-  updateUI(true, result.email);
-  harmonizeThemeWithBackend();
+    const result = await SCBAuth.signIn(email, password);
+    closeModal();
+    updateUI(true, result.email);
+    harmonizeThemeWithBackend();
+    // check admin visibility after login
+    ensureAdminButtonVisibility();
   } catch (err) {
-  alert(err && err.message ? err.message : 'Login failed');
+    alert(err && err.message ? err.message : 'Login failed');
   } finally {
     spinner.style.display = 'none';
   }
@@ -357,6 +395,8 @@ document.getElementById('registerForm').onsubmit = async function (e) {
       await genInitQRCode(email);
       closeRegister();
       alert('Registered successfully! Please check your email.');
+      // after auto sign-in, also check admin visibility just in case
+      ensureAdminButtonVisibility();
     } else {
       alert('Registration failed');
     }
@@ -367,11 +407,14 @@ document.getElementById('registerForm').onsubmit = async function (e) {
 
 const initUid = localStorage.getItem('uid');
 if (initUid) updateUI(true, (localStorage.getItem('email') || initUid)); else updateUI(false);
-
+// check admin visibility on initial load
+ensureAdminButtonVisibility();
 
 window.addEventListener('storage', (e) => {
   if (e.key === 'signedOutAt') {
     updateUI(false);
+    const adminBtn = document.getElementById('adminButton');
+    if (adminBtn) adminBtn.style.display = 'none';
   }
 });
   </script>

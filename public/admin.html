@@ -476,6 +476,24 @@
       } catch (e) { msg.style.color = '#d00'; msg.textContent = e.message || String(e); }
     }
 
+    // Open the report form and prefill the Box ID when clicking a row's Report button
+    function showReportForm(boxId) {
+      try {
+        const form = document.getElementById('reportForm');
+        const btn  = document.getElementById('openReportBtn');
+        const idInput = document.getElementById('reportBoxId');
+        const statusSel = document.getElementById('reportStatus');
+        const descInput = document.getElementById('reportDescription');
+        const msg = document.getElementById('reportMsg');
+        if (msg) msg.textContent = '';
+        if (idInput) idInput.value = boxId || '';
+        if (statusSel) statusSel.value = 'Normal';
+        if (descInput) descInput.value = '';
+        if (form) form.style.display = '';
+        if (btn) btn.textContent = 'Hide Report';
+      } catch (_) {}
+    }
+
     function openDescriptionWindow(desc) {
   closeAllModals();
   const backdrop = document.getElementById('modalBackdrop');

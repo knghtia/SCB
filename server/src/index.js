@@ -12,6 +12,8 @@ const QRCode = require('qrcode');
 const admin = require('./config/firebaseAdmin');
 const db = admin.firestore();
 const { authenticateFirebase, requireRole } = require('./middleware/auth');
+const postcodeService = require('./services/postcodeService');
+const postcodeService = require('./services/postcodeService');
 
 const firebaseConfig = {
     apiKey: process.env.API_KEY,
@@ -558,43 +560,7 @@ app.post('/api/boxes/report', authenticateFirebase, async (req, res) => {
 app.get('/api/postcodes', authenticateFirebase, requireRole('admin'), async (req, res) => {
     try {
         const { search, limit = 10 } = req.query;
-        
-        if (!search || search.length < 2) {
-            return res.json([]);
-        }
-
-        const searchLower = search.toLowerCase();
-        const limitCount = parseInt(limit) || 10;
-        
-        // Search by postcode (exact match or starts with)
-        const postcodeQuery = db.collection('postcodes')
-            .where('postcode', '>=', search)
-            .where('postcode', '<=', search + '\uf8ff')
-            .orderBy('postcode')
-            .limit(limitCount);
-
-        // Search by suburb/city (array-contains for searchTerms)
-        const textQuery = db.collection('postcodes')
-            .where('searchTerms', 'array-contains', searchLower)
-            .limit(limitCount);
-
-        const [postcodeResults, textResults] = await Promise.all([
-            postcodeQuery.get(),
-            textQuery.get()
-        ]);
-
-        // Combine and deduplicate results
-        const resultsMap = new Map();
-        
-        postcodeResults.docs.forEach(doc => {
-            resultsMap.set(doc.id, { id: doc.id, ...doc.data() });
-        });
-        
-        textResults.docs.forEach(doc => {
-            resultsMap.set(doc.id, { id: doc.id, ...doc.data() });
-        });
-
-        const results = Array.from(resultsMap.values()).slice(0, limitCount);
+        const results = await postcodeService.searchPostcodes(search, limit);
         res.json(results);
     } catch (error) {
         console.error('Error searching postcodes:', error);
@@ -602,54 +568,29 @@ app.get('/api/postcodes', authenticateFirebase, requireRole('admin'), async (req
     }
 });
 
+// Get postcode details by exact postcode
+app.get('/api/postcodes/:postcode', authenticateFirebase, requireRole('admin'), async (req, res) => {
+    try {
+        const postcode = req.params.postcode;
+        const result = await postcodeService.getPostcodeByCode(postcode);
+        
+        if (!result) {
+            return res.status(404).json({ error: 'Postcode not found' });
+        }
+        
+        res.json(result);
+    } catch (error) {
+        console.error('Error getting postcode:', error);
+        res.status(500).json({ error: 'Failed to get postcode' });
+    }
+});
+
 // Bulk import postcodes - admin only
 app.post('/api/postcodes/import', authenticateFirebase, requireRole('admin'), async (req, res) => {
     try {
         const { postcodes } = req.body;
-        
-        if (!Array.isArray(postcodes)) {
-            return res.status(400).json({ error: 'postcodes must be an array' });
-        }
-
-        const batch = db.batch();
-        let count = 0;
-        
-        for (const postcodeData of postcodes) {
-            const { postcode, suburb, city } = postcodeData;
-            
-            if (!postcode || !suburb || !city) {
-                continue; // Skip invalid entries
-            }
-            
-            const docRef = db.collection('postcodes').doc();
-            const data = {
-                postcode: postcode.toString(),
-                suburb: suburb.toString(),
-                city: city.toString(),
-                searchTerms: [
-                    postcode.toString().toLowerCase(),
-                    suburb.toString().toLowerCase(),
-                    city.toString().toLowerCase()
-                ],
-                createdAt: admin.firestore.FieldValue.serverTimestamp()
-            };
-            
-            batch.set(docRef, data);
-            count++;
-            
-            // Firestore batch limit is 500
-            if (count >= 500) {
-                await batch.commit();
-                batch = db.batch();
-                count = 0;
-            }
-        }
-        
-        if (count > 0) {
-            await batch.commit();
-        }
-        
-        res.json({ success: true, imported: postcodes.length });
+        const imported = await postcodeService.bulkImportPostcodes(postcodes);
+        res.json({ success: true, imported });
     } catch (error) {
         console.error('Error importing postcodes:', error);
         res.status(500).json({ error: 'Failed to import postcodes' });

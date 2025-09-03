@@ -81,24 +81,30 @@
   <button id="openFormBtn" onclick="toggleForm()">+ Add SCB</button>
   <button id="openReportBtn" onclick="toggleReportForm()">Report</button>
     <div style="display:inline-block; margin-left:12px; vertical-align:middle;">
+      <label for="boxSearchInput" style="margin-right:8px;">Search:</label>
       <input id="boxSearchInput" type="text" placeholder="Search Box ID (0000-00000004) or Post Code" style="padding:8px; border:1px solid #ddd; border-radius:6px; width:260px;" />
       <button id="boxSearchClear" style="margin-left:8px;">Clear</button>
     </div>
     <button id="refreshBtn" type="button" style="float:right; margin-right:6px;">Refresh</button>
     <div id="boxForm" style="display:none; margin-top:12px; background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); max-width:460px;">
-      <label>Post Code (4 digits)</label>
-      <input id="postCodeInput" type="text" maxlength="4" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
+      <div class="postcode-input-container">
+        <label for="postCodeInput">Post Code (4 digits)</label>
+        <input id="postCodeInput" type="text" maxlength="4" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" placeholder="Start typing postcode, suburb, or city..." />
+      </div>
       
-      <label style="display:block; margin-top:8px;">Street Number</label>
+      <label for="suburbInput" style="display:block; margin-top:8px;">Suburb</label>
+      <input id="suburbInput" type="text" readonly style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; background:#f8f9fa; cursor:not-allowed;" placeholder="Auto-filled from postcode" />
+      
+      <label for="cityInput" style="display:block; margin-top:8px;">City</label>
+      <input id="cityInput" type="text" readonly style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; background:#f8f9fa; cursor:not-allowed;" placeholder="Auto-filled from postcode" />
+      
+      <label for="streetNumInput" style="display:block; margin-top:8px;">Street Number</label>
       <input id="streetNumInput" type="text" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
       
-      <label style="display:block; margin-top:8px;">Street Name</label>
+      <label for="streetNameInput" style="display:block; margin-top:8px;">Street Name</label>
       <input id="streetNameInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
       
-      <label style="display:block; margin-top:8px;">City</label>
-      <input id="cityInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      
-      <label style="display:block; margin-top:8px;">Location Description</label>
+      <label for="locationDescInput" style="display:block; margin-top:8px;">Location Description</label>
       <textarea id="locationDescInput" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; height:80px;" placeholder="e.g., Next to main entrance, Behind reception desk"></textarea>
       
       <div style="margin-top:12px; display:flex; gap:8px;">
@@ -217,6 +223,7 @@
 
         // Format address data
         const address = b.address || {};
+        const displaySuburb = address.suburb || '';
         const displayCity = address.city || '';
         const fullAddress = address.streetNumber && address.streetName ? 
           `${address.streetNumber} ${address.streetName}, ${address.city}` : displayCity;
@@ -243,7 +250,7 @@
           <td class="location-cell" style="cursor:pointer;" 
               data-address="${fullAddress.replace(/"/g,'&quot;')}"
               data-description="${(b.locationDescription||'').replace(/"/g,'&quot;')}">
-            ${displayCity}
+            ${displaySuburb ? displaySuburb + ', ' : ''}${displayCity}
           </td>
           <td class="status-cell ${statusClass}" style="cursor:pointer;"
               data-description="${(b.description||'').replace(/"/g,'&quot;')}">
@@ -514,6 +521,7 @@
     }
     async function createBox() {
       const postCodeInput = document.getElementById('postCodeInput');
+      const suburbInput = document.getElementById('suburbInput');
       const streetNumInput = document.getElementById('streetNumInput');
       const streetNameInput = document.getElementById('streetNameInput');
       const cityInput = document.getElementById('cityInput');
@@ -524,6 +532,7 @@
       
       // Get and validate all inputs
       const postCode = (postCodeInput.value || '').trim();
+      const suburb = (suburbInput.value || '').trim();
       const streetNum = (streetNumInput.value || '').trim();
       const streetName = (streetNameInput.value || '').trim();
       const city = (cityInput.value || '').trim();
@@ -532,6 +541,10 @@
       // Validation
       if (!/^\d{4}$/.test(postCode)) { 
         msg.textContent = 'Post Code must be 4 digits'; 
+        return; 
+      }
+      if (!suburb) { 
+        msg.textContent = 'Please select a postcode from the dropdown to auto-fill suburb'; 
         return; 
       }
       if (!streetNum) { 
@@ -560,7 +573,8 @@
             address: {
               streetNumber: streetNum,
               streetName,
-              city
+              city,
+              suburb
             },
             locationDescription: locationDesc
           })
@@ -571,6 +585,7 @@
         // Clear form and reload
         toggleForm(true);
         postCodeInput.value = '';
+        suburbInput.value = '';
         streetNumInput.value = '';
         streetNameInput.value = '';
         cityInput.value = '';
@@ -643,6 +658,215 @@
   modal.style.display = 'block';
     }
 
+  window.addEventListener('DOMContentLoaded', async () => { 
+    try { 
+      if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); 
+    } catch(_){} 
+    
+    // Initialize postcode selector
+    initializePostcodeSelector();
+    
+    loadBoxes(); 
+  });
+
+  // Minimal client-side postcode functionality
+  class PostcodeSelector {
+    constructor(inputElement, onSelectCallback) {
+      this.input = inputElement;
+      this.onSelect = onSelectCallback || (() => {});
+      this.dropdown = null;
+      this.init();
+    }
+
+    init() {
+      this.input.placeholder = 'Start typing postcode, suburb, or city...';
+      this.setupEventListeners();
+      this.createDropdown();
+    }
+
+    setupEventListeners() {
+      let debounceTimer;
+      
+      this.input.addEventListener('input', (e) => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          this.handleSearch(e.target.value);
+        }, 300);
+      });
+
+      this.input.addEventListener('blur', () => {
+        // Increased delay to allow click events to register first
+        setTimeout(() => this.hideDropdown(), 200);
+      });
+
+      this.input.addEventListener('focus', () => {
+        // Show dropdown again if there's content and results
+        if (this.input.value.length >= 2 && this.dropdown && this.dropdown.children.length > 0) {
+          this.dropdown.style.display = 'block';
+        }
+      });
+    }
+
+    createDropdown() {
+      this.dropdown = document.createElement('div');
+      this.dropdown.className = 'postcode-dropdown';
+      this.dropdown.style.cssText = `
+        position: absolute;
+        background: white;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        max-height: 200px;
+        overflow-y: auto;
+        z-index: 1000;
+        width: 100%;
+        display: none;
+        margin-top: 2px;
+      `;
+      
+      // Prevent input blur when clicking in dropdown
+      this.dropdown.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+      });
+      
+      this.input.parentNode.style.position = 'relative';
+      this.input.parentNode.appendChild(this.dropdown);
+    }
+
+    async handleSearch(value) {
+      if (value.length < 2) {
+        this.hideDropdown();
+        return;
+      }
+
+      this.showLoading();
+      
+      try {
+        console.log('Searching for:', value); // Debug log
+        const response = await SCBAuth.fetch(`/api/postcodes?search=${encodeURIComponent(value)}&limit=10`);
+        
+        console.log('Response status:', response.status); // Debug log
+        
+        if (!response.ok) {
+          const errorText = await response.text();
+          console.error('API Error:', response.status, errorText);
+          throw new Error(`Search failed: ${response.status} ${response.statusText}`);
+        }
+        
+        const postcodes = await response.json();
+        console.log('Search results:', postcodes); // Debug log
+        
+        if (!postcodes || postcodes.length === 0) {
+          console.log('No postcodes found for query:', value);
+        }
+        
+        this.displayResults(postcodes || []);
+      } catch (error) {
+        console.error('Error searching postcodes:', error);
+        this.dropdown.innerHTML = '<div style="padding: 10px; text-align: center; color: #d00;">Error: ' + error.message + '</div>';
+        this.dropdown.style.display = 'block';
+      }
+    }
+
+    showLoading() {
+      this.dropdown.innerHTML = '<div style="padding: 10px; text-align: center; color: #666;">Loading...</div>';
+      this.dropdown.style.display = 'block';
+    }
+
+    displayResults(postcodes) {
+      if (postcodes.length === 0) {
+        this.dropdown.innerHTML = '<div style="padding: 10px; text-align: center; color: #666;">No postcodes found</div>';
+        this.dropdown.style.display = 'block';
+        return;
+      }
+
+      this.dropdown.innerHTML = '';
+      
+      postcodes.forEach(postcode => {
+        const item = document.createElement('div');
+        item.style.cssText = `
+          padding: 10px;
+          cursor: pointer;
+          border-bottom: 1px solid #eee;
+          transition: background-color 0.2s;
+        `;
+        
+        item.innerHTML = `
+          <div style="font-weight: bold; color: #333;">${postcode.postcode}</div>
+          <div style="color: #666; font-size: 0.9em;">${postcode.suburb}, ${postcode.city}</div>
+        `;
+        
+        item.addEventListener('mouseenter', () => {
+          item.style.backgroundColor = '#f8f9fa';
+        });
+        
+        item.addEventListener('mouseleave', () => {
+          item.style.backgroundColor = 'white';
+        });
+        
+        item.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          console.log('Dropdown item clicked:', postcode); // Debug log
+          this.selectPostcode(postcode);
+        });
+
+        // Also handle mousedown to ensure click registers before blur
+        item.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+        });
+
+        this.dropdown.appendChild(item);
+      });
+
+      this.dropdown.style.display = 'block';
+    }
+
+    selectPostcode(postcode) {
+      console.log('Selected postcode:', postcode); // Debug log
+      this.input.value = postcode.postcode;
+      this.hideDropdown();
+      this.onSelect(postcode);
+    }
+
+    hideDropdown() {
+      if (this.dropdown) {
+        this.dropdown.style.display = 'none';
+      }
+    }
+
+    destroy() {
+      if (this.dropdown && this.dropdown.parentNode) {
+        this.dropdown.parentNode.removeChild(this.dropdown);
+      }
+    }
+  }
+
+  function initializePostcodeSelector() {
+    const postcodeInput = document.getElementById('postCodeInput');
+    const suburbInput = document.getElementById('suburbInput');
+    const cityInput = document.getElementById('cityInput');
+    
+    console.log('Initializing postcode selector...', { postcodeInput, suburbInput, cityInput }); // Debug log
+    
+    if (postcodeInput) {
+      // Destroy existing selector if it exists
+      if (postcodeInput.postcodeSelector) {
+        postcodeInput.postcodeSelector.destroy();
+      }
+      
+      // Create new selector
+      postcodeInput.postcodeSelector = new PostcodeSelector(postcodeInput, (selectedPostcode) => {
+        console.log('Auto-filling fields with:', selectedPostcode); // Debug log
+        // Auto-fill suburb and city
+        if (suburbInput) suburbInput.value = selectedPostcode.suburb || '';
+        if (cityInput) cityInput.value = selectedPostcode.city || '';
+        console.log('Fields updated:', { suburb: suburbInput?.value, city: cityInput?.value }); // Debug log
+      });
+    } else {
+      console.error('postCodeInput element not found!');
+    }
+  }
     // Expose location details modal opener globally for click handlers
     window.showLocationDetails = function(address, description) {
       const modal = document.getElementById('locationModal');

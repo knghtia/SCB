@@ -529,7 +529,7 @@ app.get('/api/boxes', authenticateFirebase, async (req, res) => {
     }
 });
 
-// Create a new box with post code and address. Body: { postCode, address: { streetNumber, streetName, city }, locationDescription }
+// Create a new box with post code and address. Body: { postCode, address: { streetNumber, streetName, city, suburb }, locationDescription }
 app.post('/api/boxes', authenticateFirebase, requireRole('admin'), async (req, res) => {
     try {
         const { postCode, address, locationDescription } = req.body || {};
@@ -571,7 +571,12 @@ app.post('/api/boxes', authenticateFirebase, requireRole('admin'), async (req, r
             const boxRef = db.collection('boxes').doc(docId);
             const data = {
                 postCode,
-                address,
+                address: {
+                    streetNumber: address.streetNumber,
+                    streetName: address.streetName,
+                    city: address.city,
+                    suburb: address.suburb || ''
+                },
                 locationDescription,
                 seq: newSeq,
                 status: 'Normal',
@@ -632,6 +637,108 @@ app.post('/api/boxes/report', authenticateFirebase, async (req, res) => {
     } catch (e) {
         console.error('Failed to report box:', e);
         res.status(500).json({ error: e.message });
+    }
+});
+
+// Get postcodes - search functionality for authenticated users
+app.get('/api/postcodes', authenticateFirebase, async (req, res) => {
+    try {
+        const { search, limit = 10 } = req.query;
+        
+        if (!search || search.length < 2) {
+            return res.json([]);
+        }
+
+        const searchLower = search.toLowerCase();
+        const limitCount = parseInt(limit) || 10;
+        
+        // Search by postcode (exact match or starts with)
+        const postcodeQuery = db.collection('postcodes')
+            .where('postcode', '>=', search)
+            .where('postcode', '<=', search + '\uf8ff')
+            .orderBy('postcode')
+            .limit(limitCount);
+
+        // Search by suburb/city (array-contains for searchTerms)
+        const textQuery = db.collection('postcodes')
+            .where('searchTerms', 'array-contains', searchLower)
+            .limit(limitCount);
+
+        const [postcodeResults, textResults] = await Promise.all([
+            postcodeQuery.get(),
+            textQuery.get()
+        ]);
+
+        // Combine and deduplicate results
+        const resultsMap = new Map();
+        
+        postcodeResults.docs.forEach(doc => {
+            resultsMap.set(doc.id, { id: doc.id, ...doc.data() });
+        });
+        
+        textResults.docs.forEach(doc => {
+            resultsMap.set(doc.id, { id: doc.id, ...doc.data() });
+        });
+
+        const results = Array.from(resultsMap.values()).slice(0, limitCount);
+        res.json(results);
+    } catch (error) {
+        console.error('Error searching postcodes:', error);
+        res.status(500).json({ error: 'Failed to search postcodes' });
+    }
+});
+
+// Bulk import postcodes - admin only
+app.post('/api/postcodes/import', authenticateFirebase, requireRole('admin'), async (req, res) => {
+    try {
+        const { postcodes } = req.body;
+        
+        if (!Array.isArray(postcodes)) {
+            return res.status(400).json({ error: 'postcodes must be an array' });
+        }
+
+        const batch = db.batch();
+        let count = 0;
+        
+        for (const postcodeData of postcodes) {
+            const { postcode, suburb, city } = postcodeData;
+            
+            if (!postcode || !suburb || !city) {
+                continue; // Skip invalid entries
+            }
+            
+            const docRef = db.collection('postcodes').doc();
+            const data = {
+                postcode: postcode.toString(),
+                suburb: suburb.toString(),
+                city: city.toString(),
+                searchTerms: [
+                    postcode.toString().toLowerCase(),
+                    suburb.toString().toLowerCase(),
+                    city.toString().toLowerCase()
+                ],
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            };
+            
+            batch.set(docRef, data);
+            count++;
+            
+            // Firestore batch limit is 500
+            if (count >= 500) {
+                await batch.commit();
+                batch = db.batch();
+                count = 0;
+            }
+        }
+        
+        if (count > 0) {
+            await batch.commit();
+        }
+        
+        res.json({ success: true, imported: postcodes.length });
+    } catch (error) {
+        console.error('Error importing postcodes:', error);
+        res.status(500).json({ error: 'Failed to import postcodes' });
     }
 });
 

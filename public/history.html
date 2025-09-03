@@ -8,7 +8,7 @@
     /* ===== Reset ===== */
     * { margin:0; padding:0; box-sizing:border-box; font-family: Inter, 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
 
-    /* ===== Themes ===== */
+    /* ===== Themes (same as other pages) ===== */
     body { min-height:100vh; display:flex; flex-direction:column; }
     body.light-theme{
       background:
@@ -30,22 +30,21 @@
       display:flex; justify-content:space-between; align-items:center;
       box-shadow:0 2px 6px rgba(0,0,0,.1);
       backdrop-filter: blur(6px);
-      gap: 12px; flex-wrap: wrap;
     }
-    .navbar h1{ font-size:26px; color:#007bff; margin:0; white-space:nowrap; }
+    .navbar h1{ font-size:26px; color:#007bff; margin:0; }
     .nav-right{ display:flex; align-items:center; gap:15px; }
-    .sign-in-button, .home-button, .admin-button{
+    .sign-in-button, .home-button{
       cursor:pointer; font-weight:600; color:#007bff; background:#fff;
       border:1px solid #007bff; padding:8px 16px; border-radius:6px; transition:.3s; text-decoration:none;
     }
-    .sign-in-button:hover, .home-button:hover, .admin-button:hover{ background:#007bff; color:#fff; }
+    .sign-in-button:hover, .home-button:hover{ background:#007bff; color:#fff; }
     .avatar{ font-weight:700; color:green; white-space:nowrap; }
 
     /* ===== Layout ===== */
     .container{ width:100%; padding:28px 16px 60px; }
     .wrap{ max-width: 1000px; margin: 20px auto; }
 
-    /* ===== Card ===== */
+    /* ===== Card (glassmorphism) ===== */
     .card{
       background: rgba(255,255,255,0.22);
       border: 1px solid rgba(0, 123, 255, 0.25);
@@ -95,8 +94,9 @@
     /* ===== Badges ===== */
     .badge{ display:inline-block; padding:4px 10px; border-radius:6px; font-size:13px; color:#fff; font-weight:700; }
     .badge-green{ background:#28a745; }
+  .badge-orange{ background:#f59e0b; }
 
-    /* ===== Theme Toggle ===== */
+    /* ===== Theme Toggle (Right-Bottom) ===== */
     .theme-toggle{
       position: fixed; right: 20px; bottom: 20px; z-index: 1000;
       background: #ffffffdd; border: 1px solid #007bff; border-radius: 999px;
@@ -110,7 +110,7 @@
     .theme-toggle .chip.active{ background: #007bff; color: #fff; }
     .dark-theme .theme-toggle{ background: #1f2a33dd; border-color: #4fb3ff; }
     .dark-theme .theme-toggle .chip{ color: #bfe6ff; }
-    .dark-theme .theme-toggle .chip.active{ background:#4fb3ff; color:#04223a; }
+    .dark-theme .theme-toggle .chip.active{ background: #4fb3ff; color: #04223a; }
   </style>
 </head>
 <body class="light-theme">
@@ -119,12 +119,6 @@
   <!-- Navbar -->
   <div class="navbar">
     <h1>Smart Courier Box</h1>
-
-    <!-- Admin button (only visible for admin users) -->
-    <button id="adminButton" class="admin-button" style="display:none;" onclick="window.location.href='/admin'">
-      Admin Panel
-    </button>
-
     <div class="nav-right">
       <span id="signInBtn" class="sign-in-button">Sign In</span>
       <span id="avatar" class="avatar" style="display:none;">
@@ -133,7 +127,7 @@
         </a> |
         <a href="#" onclick="logout()">Logout</a>
       </span>
-      <button class="home-button" onclick="window.location.href='/home'">My Profile</button>
+      <button class="home-button" onclick="window.location.href='/home'">🏠 Home</button>
     </div>
   </div>
 
@@ -167,11 +161,11 @@
   </div>
 
   <script>
-    /* ===== Auth helpers ===== */
+    /* ========= Auth helpers ========= */
     function isLoggedIn(){ return !!localStorage.getItem('uid'); }
     function currentUid(){ return localStorage.getItem('uid') || ''; }
 
-    /* ===== Theme helpers ===== */
+    /* ========= Theme sync with backend (same as other pages) ========= */
     async function saveThemeToProfile(theme){
       if (!isLoggedIn() || !currentUid()) return;
       try{
@@ -188,6 +182,7 @@
       document.body.classList.remove('light-theme','dark-theme');
       document.body.classList.add(t + '-theme');
 
+      // toggle UI
       const lightBtn = document.getElementById('themeLight');
       const darkBtn  = document.getElementById('themeDark');
       if (t === 'dark'){
@@ -225,71 +220,30 @@
       if (isLoggedIn() && currentUid()){ fetchAndApplyThemeFromProfile(); }
     })();
 
-    /* ===== Navbar UI ===== */
+    /* ========= Navbar UI ========= */
     const signInBtn = document.getElementById('signInBtn');
     const avatar = document.getElementById('avatar');
-
     function getEmailForDisplay(){
       try { const e = localStorage.getItem('email'); if (e) return e; } catch(e){}
       try { if (window.SCBAuth && SCBAuth.getEmailSync) return SCBAuth.getEmailSync(); } catch(e){}
       return '';
     }
-
     function updateNavbarUI(){
       const loggedIn = isLoggedIn();
       const email = getEmailForDisplay();
       signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
       avatar.style.display    = loggedIn ? 'inline-block' : 'none';
-      document.getElementById('userEmailDisplay').textContent = loggedIn ? (email || '') : '';
-
-      // hide admin button when logged out
-      const adminBtn = document.getElementById('adminButton');
-      if (adminBtn && !loggedIn) adminBtn.style.display = 'none';
+  document.getElementById('userEmailDisplay').textContent = loggedIn ? (email || '') : '';
     }
     updateNavbarUI();
 
-    async function logout() {
-      try { await SCBAuth.signOut(); } catch(e){}
-      const adminBtn = document.getElementById('adminButton');
-      if (adminBtn) adminBtn.style.display = 'none';
-      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
-      window.location.replace('/home');
-    }
+    async function logout() { try { await SCBAuth.signOut(); } catch(e){}; try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}; window.location.replace('/home'); }
 
     window.addEventListener('storage', (e) => {
-      if (e.key === 'signedOutAt') {
-        const adminBtn = document.getElementById('adminButton');
-        if (adminBtn) adminBtn.style.display = 'none';
-        window.location.replace('/home');
-      }
+      if (e.key === 'signedOutAt') window.location.replace('/home');
     });
 
-    /* ===== Admin button visibility (role-based) ===== */
-    async function ensureAdminButtonVisibility() {
-      const btn = document.getElementById('adminButton');
-      if (!btn) return;
-
-      if (!isLoggedIn() || !currentUid()) {
-        btn.style.display = 'none';
-        return;
-      }
-      try {
-        if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready();
-        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
-        if (!res.ok) throw new Error(`profile fetch failed (${res.status})`);
-        const data = await res.json();
-        if (data && data.role === 'admin') {
-          btn.style.display = 'inline-block';
-        } else {
-          btn.style.display = 'none';
-        }
-      } catch (e) {
-        console.log('Admin role check failed:', e);
-        btn.style.display = 'none';
-      }
-    }
-
-    /* ===== History Page Logic ===== */
+    /* ========= History page logic ========= */
     function tsToMs(ts) {
       if (!ts) return null;
       try {
@@ -355,11 +309,20 @@
             ? `<a href="https://smart-courier-box.vercel.app/qr?c=${d.qrKeyId}" target="_blank">${d.qrKeyId}</a>`
             : '';
 
-          const rawStatus = (d.action || d.status || '').toString();
-          const sNorm = rawStatus.trim().toLowerCase();
-          let statusHtml = rawStatus || '-';
-          if (sNorm === 'good' || sNorm === 'delivered') {
-            statusHtml = `<span class="badge badge-green">Delivered</span>`;
+          let statusHtml = '-';
+          if (d.status == null || d.status === '') {
+            // If status is null/empty, default to Delivered (orange)
+            statusHtml = `<span class="badge badge-orange">Delivered</span>`;
+          } else {
+            const rawStatus = (d.action || d.status || '').toString();
+            const sNorm = rawStatus.trim().toLowerCase();
+            // Default to raw text if not matched
+            statusHtml = rawStatus || '-';
+            if (sNorm === 'retrieve' || sNorm === 'retrieved') {
+              statusHtml = `<span class="badge badge-green">Retrieved</span>`;
+            } else if (sNorm === 'good' || sNorm === 'delivered') {
+              statusHtml = `<span class="badge badge-orange">Delivered</span>`;
+            }
           }
 
           return `<tr>
@@ -380,11 +343,8 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
       try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
-      updateNavbarUI();
-      ensureAdminButtonVisibility();  // check admin visibility on load
       loadHistory();
     });
   </script>
 </body>
 </html>
-

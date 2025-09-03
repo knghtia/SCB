@@ -68,39 +68,21 @@
         return;
       }
 
-      // --- Post parcel data to database ---
+      // --- Post parcel data to database (no auth) ---
       try {
-        // Ensure Firebase Auth state is ready before using SCBAuth.fetch
-        try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
-        // Get recipient UID by email
-  const profileRes = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(atob(email))}`);
-        const profile = await profileRes.json();
-        const recipientId = profile.uid || null;
-
-        // Prepare parcel data
-        const parcelData = {
-          courierId: null,
-          createdAt: 'FIREBASE_TIMESTAMP',
-          deliveredAt: 'FIREBASE_TIMESTAMP',
-          deliveryAddress: null,
+        const payload = {
+          email: atob(email),
           qrKeyId: code,
-          recipientId: recipientId,
-          retrievedAt: null,
-          status: null,
-          areaId: atob(areaID),
-          serialNumber: atob(serID)
+          areaId: areaID ? atob(areaID) : null,
+          serialNumber: serID ? atob(serID) : null
         };
-
-  // Post to /api/parcels
-  const res = await SCBAuth.fetch('/api/parcels', {
+        const res = await fetch('/api/parcels/email-link', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(parcelData)
+          body: JSON.stringify(payload)
         });
-        if (!res.ok) {
-          throw new Error('Failed to save parcel data');
-        }
-        console.log('Parcel data saved');
+        if (!res.ok) throw new Error('Failed to save parcel data');
+        console.log('Parcel data saved via email-link');
       } catch (err) {
         console.error('Error posting parcel data:', err);
       }

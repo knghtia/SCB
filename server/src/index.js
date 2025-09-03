@@ -84,6 +84,24 @@ app.get("/history", (req, res) =>{
 
 })
 
+// --- Simulator static site (/sim) ---
+// Resolve sim/public directory robustly and serve sim.html at /sim
+const candidateSimDirs = [
+    path.join(__dirname, '..', '..', 'sim', 'public'),
+    path.join(process.cwd(), '..', 'sim', 'public'),
+    path.join(process.cwd(), 'sim', 'public')
+];
+let simPublicDir = candidateSimDirs.find(d => fs.existsSync(d));
+if (simPublicDir) {
+    // Serve static assets under /sim (images, sounds, sim.js) and default to sim.html
+    app.use('/sim', express.static(simPublicDir, { index: 'sim.html' }));
+    // Redirect /sim (no trailing slash) to /sim/ so relative asset URLs resolve correctly
+    app.get('/sim', (req, res) => res.redirect(302, '/sim/'));
+} else {
+    console.warn('Warning: simulator public directory not found. Expected one of:', candidateSimDirs);
+    app.get('/sim', (req, res) => res.status(404).send('Simulator not available'));
+}
+
 // Health-check endpoint
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', uptime: process.uptime() });

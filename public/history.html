@@ -33,11 +33,13 @@
     }
     .navbar h1{ font-size:26px; color:#007bff; margin:0; }
     .nav-right{ display:flex; align-items:center; gap:15px; }
-    .sign-in-button, .home-button{
+  .nav-left{ display:flex; align-items:center; gap:12px; }
+  .sign-in-button, .home-button, .admin-button{
       cursor:pointer; font-weight:600; color:#007bff; background:#fff;
       border:1px solid #007bff; padding:8px 16px; border-radius:6px; transition:.3s; text-decoration:none;
     }
-    .sign-in-button:hover, .home-button:hover{ background:#007bff; color:#fff; }
+  .sign-in-button:hover, .home-button:hover, .admin-button:hover{ background:#007bff; color:#fff; }
+  .nav-disabled{ background:#e6e6e6 !important; color:#777 !important; border-color:#ccc !important; cursor:default !important; pointer-events:none; }
     .avatar{ font-weight:700; color:green; white-space:nowrap; }
 
     /* ===== Layout ===== */
@@ -116,18 +118,23 @@
 <body class="light-theme">
   <script src="/auth.js"></script>
 
-  <!-- Navbar -->
+  <!-- Navbar (consistent with register.html) -->
   <div class="navbar">
-    <h1>Smart Courier Box</h1>
+    <div class="nav-left">
+      <h1>Smart Courier Box</h1>
+      <button class="home-button" data-path="/home" onclick="window.location.href='/home'">Home</button>
+      <button class="home-button" data-path="/profile" onclick="home()">My Profile</button>
+      <button class="home-button" data-path="/history" onclick="window.location.href='/history'">View History</button>
+      <button id="adminButton" class="admin-button" data-path="/admin" style="display:none;" onclick="window.location.href='/admin'">Admin Panel</button>
+    </div>
     <div class="nav-right">
       <span id="signInBtn" class="sign-in-button">Sign In</span>
       <span id="avatar" class="avatar" style="display:none;">
         <a href="/profile" id="profileLink" style="text-decoration:none; color:green;">
           👤 <span id="userEmailDisplay"></span>
-        </a> |
-        <a href="#" onclick="logout()">Logout</a>
+        </a>
       </span>
-      <button class="home-button" onclick="window.location.href='/home'">🏠 Home</button>
+      <button class="home-button" onclick="logout()">Logout</button>
     </div>
   </div>
 
@@ -135,10 +142,7 @@
   <div class="container">
     <div class="wrap">
       <div class="card">
-        <div class="nav-row">
-          <button class="btn" onclick="window.location.href='/profile'">Back to Profile</button>
-          <button class="btn" onclick="logout()">Logout</button>
-        </div>
+  <!-- Removed Back/Logout buttons; they live on the navbar now -->
 
         <h2 class="title">User History</h2>
 
@@ -164,6 +168,24 @@
     /* ========= Auth helpers ========= */
     function isLoggedIn(){ return !!localStorage.getItem('uid'); }
     function currentUid(){ return localStorage.getItem('uid') || ''; }
+    function home(){ if(currentUid()) window.location.pathname = '/profile'; else window.location.href = '/home'; }
+
+    // Show Admin Panel button only for admins
+    async function ensureAdminButtonVisibility(){
+      const btn = document.getElementById('adminButton');
+      if (!btn) return;
+      if (!isLoggedIn() || !currentUid()) { btn.style.display = 'none'; return; }
+      try {
+        if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready();
+        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
+        if (!res.ok) throw new Error('profile fetch failed');
+        const data = await res.json();
+        btn.style.display = (data && data.role === 'admin') ? 'inline-block' : 'none';
+      } catch (e) {
+        console.log('Admin role check failed:', e);
+        btn.style.display = 'none';
+      }
+    }
 
     /* ========= Theme sync with backend (same as other pages) ========= */
     async function saveThemeToProfile(theme){
@@ -234,14 +256,51 @@
       signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
       avatar.style.display    = loggedIn ? 'inline-block' : 'none';
   document.getElementById('userEmailDisplay').textContent = loggedIn ? (email || '') : '';
+      ensureAdminButtonVisibility();
     }
     updateNavbarUI();
+  markActiveNav();
 
-    async function logout() { try { await SCBAuth.signOut(); } catch(e){}; try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}; window.location.replace('/home'); }
+    async function logout() { 
+      try { await SCBAuth.signOut(); } catch(e){}
+      try { localStorage.setItem('signedOutAt', Date.now().toString()); } catch (e) {}
+      const adminBtn = document.getElementById('adminButton');
+      if (adminBtn) adminBtn.style.display = 'none';
+      window.location.replace('/home'); 
+    }
+
+    // Sign in navigates to home for auth
+    document.getElementById('signInBtn').onclick = () => { window.location.href = '/home'; };
 
     window.addEventListener('storage', (e) => {
       if (e.key === 'signedOutAt') window.location.replace('/home');
     });
+
+    // Mark active nav button
+    function markActiveNav(){
+      const path = window.location.pathname || '/';
+      document.querySelectorAll('.nav-left .home-button, .nav-left .admin-button').forEach(btn => {
+        const p = btn.getAttribute('data-path');
+        if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+          btn.classList.add('nav-disabled');
+        }
+      });
+    }
+
+    /* Immediate active state mark (no DOMContentLoaded delay) */
+    (function(){
+      try{
+        var path = window.location.pathname || '/';
+        var btns = document.querySelectorAll('.nav-left .home-button, .nav-left .nav-button, .nav-left .admin-button');
+        for (var i=0; i<btns.length; i++){
+          var btn = btns[i];
+          var p = btn.getAttribute('data-path');
+          if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+            btn.classList.add('nav-disabled');
+          }
+        }
+      }catch(_){ }
+    })();
 
     /* ========= History page logic ========= */
     function tsToMs(ts) {
@@ -344,6 +403,7 @@
     window.addEventListener('DOMContentLoaded', async () => {
       try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
       loadHistory();
+      ensureAdminButtonVisibility();
     });
   </script>
 </body>

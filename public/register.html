@@ -33,13 +33,17 @@
     }
     .navbar h1 { font-size: 26px; color: #007bff; white-space: nowrap; }
 
-    .nav-right { display: flex; align-items: center; gap: 15px; }
+  .nav-right { display: flex; align-items: center; gap: 15px; }
+  .nav-left { display: flex; align-items: center; gap: 12px; }
 
-    .sign-in-button, .home-button, .admin-button {
+  .sign-in-button, .home-button, .admin-button {
       cursor: pointer; font-weight: bold; color: #007bff; background: white;
       border: 1px solid #007bff; padding: 8px 16px; border-radius: 6px; transition: .3s; text-decoration: none;
     }
     .sign-in-button:hover, .home-button:hover, .admin-button:hover { background: #007bff; color: white; }
+
+  /* Active/disabled state for current page */
+  .nav-disabled { background: #e6e6e6 !important; color: #777 !important; border-color: #ccc !important; cursor: default !important; pointer-events: none; }
 
     .avatar { font-weight: bold; color: green; }
 
@@ -103,22 +107,22 @@
 <body class="light-theme">
 
   <div class="navbar">
-    <h1>Smart Courier Box</h1>
-
-    <!-- Admin button (default hidden; visible only for admin role) -->
-    <button id="adminButton" class="admin-button" style="display:none;" onclick="window.location.href='/admin'">
-      Admin Panel
-    </button>
+    <div class="nav-left">
+      <h1>Smart Courier Box</h1>
+      <button class="home-button" data-path="/home" onclick="window.location.href='/home'">Home</button>
+      <button class="home-button" data-path="/profile" onclick="home()">My Profile</button>
+      <button class="home-button" data-path="/history" onclick="window.location.href='/history'">View History</button>
+      <button id="adminButton" class="admin-button" data-path="/admin" style="display:none;" onclick="window.location.href='/admin'">Admin Panel</button>
+    </div>
 
     <div class="nav-right">
       <span id="signInBtn" class="sign-in-button">Sign In</span>
       <span id="avatar" class="avatar" style="display:none;">
         <a href="#" id="profileLink" style="text-decoration: none; color: green;">
           👤 <span id="userEmailDisplay"></span>
-        </a> |
-        <a href="#" onclick="logout()">Logout</a>
+        </a>
       </span>
-      <button class="home-button" onclick="home()">My Profile</button>
+      <button class="home-button" onclick="logout()">Logout</button>
     </div>
   </div>
 
@@ -270,6 +274,17 @@ async function harmonizeThemeWithBackend(){
   }
 })();
 
+/* ===== Mark active nav button by path ===== */
+function markActiveNav(){
+  const path = window.location.pathname || '/';
+  document.querySelectorAll('.nav-left .home-button, .nav-left .admin-button').forEach(btn => {
+    const p = btn.getAttribute('data-path');
+    if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+      btn.classList.add('nav-disabled');
+    }
+  });
+}
+
 /* ===== Admin button visibility (role-based) ===== */
 async function ensureAdminButtonVisibility() {
   const btn = document.getElementById('adminButton');
@@ -409,6 +424,7 @@ const initUid = localStorage.getItem('uid');
 if (initUid) updateUI(true, (localStorage.getItem('email') || initUid)); else updateUI(false);
 // check admin visibility on initial load
 ensureAdminButtonVisibility();
+markActiveNav();
 
 window.addEventListener('storage', (e) => {
   if (e.key === 'signedOutAt') {
@@ -417,6 +433,23 @@ window.addEventListener('storage', (e) => {
     if (adminBtn) adminBtn.style.display = 'none';
   }
 });
+  </script>
+
+  <script>
+  // Immediate active state mark (no DOMContentLoaded delay)
+  (function(){
+    try{
+      var path = window.location.pathname || '/';
+      var btns = document.querySelectorAll('.nav-left .home-button, .nav-left .nav-button, .nav-left .admin-button');
+      for (var i=0; i<btns.length; i++){
+        var btn = btns[i];
+        var p = btn.getAttribute('data-path');
+        if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+          btn.classList.add('nav-disabled');
+        }
+      }
+    }catch(_){ }
+  })();
   </script>
 </body>
 </html>

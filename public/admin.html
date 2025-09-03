@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Admin Panel - Boxes</title>
   <style>
-    body { font-family: Arial, sans-serif; padding: 24px; background: #f7f9fc; }
-    .nav { display:flex; gap:12px; margin-bottom: 16px; }
+    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #f7f9fc; }
+  .nav { display:flex; gap:12px; margin-bottom: 16px; }
     button { padding: 8px 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
     table { border-collapse: collapse; width: 100%; margin-top: 16px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.1); }
     th, td { border: 1px solid #eee; padding: 10px; text-align: left; }
@@ -20,38 +20,63 @@
       background:#ffffffee;
       padding:15px 30px;
       display:flex; justify-content:space-between; align-items:center;
+      flex-wrap: wrap;
       box-shadow:0 2px 6px rgba(0,0,0,.1);
       backdrop-filter: blur(6px);
       margin-bottom: 14px;
     }
-    .navbar h1{ font-size:26px; color:#007bff; margin:0; }
-    .nav-right{ display:flex; align-items:center; gap:15px; }
+  .navbar h1{ font-size:26px; color:#007bff; margin:0; }
+  .nav-left{ display:flex; align-items:center; gap:12px; }
+  .nav-right{ display:flex; align-items:center; gap:15px; }
     .sign-in-button, .home-button{
       cursor:pointer; font-weight:600; color:#007bff; background:#fff;
       border:1px solid #007bff; padding:8px 16px; border-radius:6px; transition:.3s; text-decoration:none;
     }
     .sign-in-button:hover, .home-button:hover{ background:#007bff; color:#fff; }
+  .nav-disabled{ background:#e6e6e6 !important; color:#777 !important; border-color:#ccc !important; cursor:default !important; pointer-events:none; }
     .avatar{ font-weight:700; color:green; white-space:nowrap; }
+  /* Padded wrapper for page content below the full-bleed navbar */
+  .page-content { padding: 24px; }
   </style>
 </head>
 <body>
   <script src="/auth.js"></script>
   <!-- Standard Navbar -->
   <div class="navbar">
-    <h1>Smart Courier Box</h1>
+    <div class="nav-left">
+      <h1>Smart Courier Box</h1>
+      <button class="home-button" data-path="/home" onclick="window.location.href='/home'">Home</button>
+      <button class="home-button" data-path="/profile" onclick="window.location.href='/profile'">My Profile</button>
+      <button class="home-button" data-path="/history" onclick="window.location.href='/history'">View History</button>
+      <button class="home-button" data-path="/admin" onclick="window.location.href='/admin'">Admin Panel</button>
+    </div>
     <div class="nav-right">
-      <span id="signInBtn" class="sign-in-button">Sign In</span>
+  <span id="signInBtn" class="sign-in-button">Sign In</span>
       <span id="avatar" class="avatar" style="display:none;">
         <a href="/profile" id="profileLink" style="text-decoration:none; color:green;">
           👤 <span id="userEmailDisplay"></span>
-        </a> |
-        <a href="#" onclick="logout()">Logout</a>
+        </a>
       </span>
-      <button class="home-button" onclick="window.location.href='/home'">🏠 Home</button>
+  <button class="home-button" onclick="logout()">Logout</button>
     </div>
   </div>
 
   <script>
+    // Immediate active state mark (no DOMContentLoaded delay)
+(function(){
+  try{
+    var path = window.location.pathname || '/';
+    var btns = document.querySelectorAll('.nav-left .home-button, .nav-left .nav-button, .nav-left .admin-button');
+    for (var i=0; i<btns.length; i++){
+      var btn = btns[i];
+      var p = btn.getAttribute('data-path');
+      if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+        btn.classList.add('nav-disabled');
+      }
+    }
+  }catch(_){ }
+})();
+
     // Minimal navbar UI helpers
     function adminIsLoggedIn(){ try { return !!localStorage.getItem('uid'); } catch(e){ return false; } }
     function adminGetEmail(){
@@ -69,14 +94,27 @@
       if (emailEl) emailEl.textContent = loggedIn ? (adminGetEmail() || '') : '';
     }
     document.addEventListener('DOMContentLoaded', updateAdminNavbarUI);
+
+    // Admin-only access guard
+    async function ensureAdminAccess(){
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
+      const uid = (localStorage.getItem('uid') || '').trim();
+      if (!uid){ window.location.replace('/home'); return; }
+      try {
+        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(uid)}`);
+        if (!res.ok) throw new Error('profile fetch failed');
+        const data = await res.json();
+        if (!data || data.role !== 'admin') { window.location.replace('/home'); return; }
+      } catch (e){ window.location.replace('/home'); return; }
+    }
+    // Invoke guard ASAP
+    ensureAdminAccess();
   </script>
-  <div class="nav">
-    <button onclick="window.location.href='/profile'">Back to Profile</button>
-    <button onclick="logout()">Logout</button>
-  </div>
-
+  <div class="page-content">
+  
+  
   <h2>SCB Database</h2>
-
+  
   <div style="margin-top:12px">
   <button id="openFormBtn" onclick="toggleForm()">+ Add SCB</button>
   <button id="openReportBtn" onclick="toggleReportForm()">Report</button>
@@ -91,22 +129,22 @@
         <label for="postCodeInput">Post Code (4 digits)</label>
         <input id="postCodeInput" type="text" maxlength="4" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" placeholder="Start typing postcode, suburb, or city..." />
       </div>
-      
+  
       <label for="suburbInput" style="display:block; margin-top:8px;">Suburb</label>
       <input id="suburbInput" type="text" readonly style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; background:#f8f9fa; cursor:not-allowed;" placeholder="Auto-filled from postcode" />
-      
+  
       <label for="cityInput" style="display:block; margin-top:8px;">City</label>
       <input id="cityInput" type="text" readonly style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; background:#f8f9fa; cursor:not-allowed;" placeholder="Auto-filled from postcode" />
-      
+  
       <label for="streetNumInput" style="display:block; margin-top:8px;">Street Number</label>
       <input id="streetNumInput" type="text" style="width:120px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      
+  
       <label for="streetNameInput" style="display:block; margin-top:8px;">Street Name</label>
       <input id="streetNameInput" type="text" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px;" />
-      
+  
       <label for="locationDescInput" style="display:block; margin-top:8px;">Location Description</label>
       <textarea id="locationDescInput" style="width:320px; padding:8px; margin-top:6px; border:1px solid #ddd; border-radius:6px; height:80px;" placeholder="e.g., Next to main entrance, Behind reception desk"></textarea>
-      
+  
       <div style="margin-top:12px; display:flex; gap:8px;">
         <button onclick="createBox()">Create Box</button>
         <button onclick="toggleForm(true)">Cancel</button>
@@ -129,9 +167,9 @@
       </div>
       <div id="reportMsg" style="margin-top:8px;color:#d00"></div>
     </div>
-
+  
   </div>
-
+  
   <table id="boxesTable">
     <thead>
       <tr>
@@ -144,7 +182,7 @@
     </thead>
     <tbody><tr><td class="empty" colspan="6">Loading...</td></tr></tbody>
   </table>
-
+  
   <script>
     function formatTimestamp(ts) {
       if (!ts) return null;
@@ -183,7 +221,7 @@
   // sort state: 'none' | 'asc' | 'desc'
   let recentSort = 'none';
   let statusSort = 'none';
-
+  
     function parseTimestampToMs(ts) {
       if (!ts) return null;
       try {
@@ -207,7 +245,7 @@
       } catch (e) {}
       return null;
     }
-
+  
   function renderBoxes(data) {
       const tbody = document.querySelector('#boxesTable tbody');
       if (!data || !data.length) {
@@ -220,14 +258,14 @@
         const statusClass = (String(status).toLowerCase() === 'issue') ? 'status-issue' : 'status-normal';
   // We'll populate recent delivery via client fetch (deliveriesModal logic)
   let recent = '';
-
+  
         // Format address data
         const address = b.address || {};
         const displaySuburb = address.suburb || '';
         const displayCity = address.city || '';
         const fullAddress = address.streetNumber && address.streetName ? 
           `${address.streetNumber} ${address.streetName}, ${address.city}` : displayCity;
-
+  
         // Derive postCode and a proper 12-digit serial for this box
         const idParts = (id || '').split('-');
         const pc = (b.postCode || (idParts[0] || '')).toString();
@@ -244,7 +282,7 @@
           seq8 = String(idParts[1]).replace(/\D/g, '').padStart(8, '0');
           if (pc) fullSerial = `${pc}${seq8}`;
         }
-        
+  
         return `<tr class="box-row">
           <td>${id}</td>
           <td class="location-cell" style="cursor:pointer;" 
@@ -271,14 +309,14 @@
         </tr>`;
       });
       tbody.innerHTML = rows.join('');
-
+  
       // Attach click handlers
       document.querySelectorAll('.box-row').forEach(r => {
         const locationCell = r.querySelector('.location-cell');
         const statusCell = r.querySelector('.status-cell');
   const deleteBtn = r.querySelector('.delete-btn');
   const recentCell = r.querySelector('.recent-cell');
-
+  
         // Location click handler
         if (locationCell) {
           locationCell.addEventListener('click', () => {
@@ -287,7 +325,7 @@
             showLocationDetails(address, description);
           });
         }
-
+  
         // Status click handler
         if (statusCell) {
           statusCell.addEventListener('click', () => {
@@ -295,7 +333,7 @@
             openDescriptionWindow(desc || 'No status description available');
           });
         }
-
+  
         // Recent delivery click handler -> open deliveries list for this box
         if (recentCell) {
           recentCell.addEventListener('click', () => {
@@ -305,7 +343,7 @@
             openDeliveriesWindow(areaId, serial, loc);
           });
         }
-
+  
         // Delete button handler
         if (deleteBtn) {
           deleteBtn.addEventListener('click', async (ev) => {
@@ -323,7 +361,7 @@
             }
           });
         }
-
+  
   // Use deliveriesModal logic to populate recent delivery for each box:
   // fetch all deliveries via areaId, filter by exact serial, then pick latest timestamp
   if (recentCell) {
@@ -380,7 +418,7 @@
         }
       });
     }
-
+  
   async function loadBoxes() {
       const tbody = document.querySelector('#boxesTable tbody');
       tbody.innerHTML = '<tr><td class="empty" colspan="6">Loading...</td></tr>';
@@ -401,7 +439,7 @@
         tbody.innerHTML = `<tr><td class="empty" colspan="6">Failed to load: ${e.message}</td></tr>`;
       }
     }
-
+  
     // Header click toggles sort state and re-renders
     document.addEventListener('DOMContentLoaded', () => {
       const header = document.getElementById('recentHeader');
@@ -668,6 +706,8 @@
     
     loadBoxes(); 
   });
+
+  
 
   // Minimal client-side postcode functionality
   class PostcodeSelector {
@@ -1017,6 +1057,6 @@
     </div>
   </div>
 
-  
+  </div>
 </body>
 </html>

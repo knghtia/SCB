@@ -54,11 +54,13 @@
     .nav-left{ display:flex; align-items:center; gap:12px; }
     .navbar h1{ font-size:26px; color:var(--primary); margin:0; }
     .nav-right{ display:flex; align-items:center; gap:12px; }
-    .home-button, .nav-button{
+  .nav-left{ display:flex; align-items:center; gap:12px; }
+  .home-button, .nav-button{
       cursor:pointer; font-weight:600; color:var(--primary); background:#fff;
       border:1px solid var(--primary); padding:8px 16px; border-radius:var(--radius-sm); transition:.25s;
     }
     .home-button:hover, .nav-button:hover{ background:var(--primary); color:#fff; }
+  .nav-disabled{ background:#e6e6e6 !important; color:#777 !important; border-color:#ccc !important; cursor:default !important; pointer-events:none; }
     .avatar{ font-weight:700; color:green; white-space:nowrap; }
 
     /* ========== Layout Container ========== */
@@ -134,16 +136,19 @@
 </head>
 <body class="light-theme">
   <script src="/auth.js"></script>
-  <!-- Navbar -->
+  <!-- Navbar (aligned with register.html) -->
   <div class="navbar">
     <div class="nav-left">
       <h1>Smart Courier Box</h1>
-      <button id="adminButton" class="nav-button" style="display:none" onclick="window.location.href='/admin'">Admin Panel</button>
-      <button class="nav-button" onclick="window.location.href='/history'">View History</button>
+      <button class="home-button" data-path="/home" onclick="window.location.href='/home'">Home</button>
+      <button class="nav-button" data-path="/profile" onclick="window.location.href='/profile'">My Profile</button>
+      <button class="nav-button" data-path="/history" onclick="window.location.href='/history'">View History</button>
+      <button id="adminButton" class="nav-button" data-path="/admin" style="display:none" onclick="window.location.href='/admin'">Admin Panel</button>
     </div>
     <div class="nav-right">
+  <span id="signInBtn" class="sign-in-button" style="display:none">Sign In</span>
   <span class="avatar">👤 <span id="userEmailDisplay"></span></span>
-      <button class="home-button" onclick="home()">My Profile</button>
+  <button class="home-button" onclick="logout()">Logout</button>
     </div>
   </div>
 
@@ -261,10 +266,50 @@
     window.addEventListener('DOMContentLoaded', async ()=>{
       try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_) {}
   setNavbarEmail(getUserEmail());
+      // Toggle sign-in vs avatar based on auth
+      try {
+        const uid = getUserId();
+        const signInBtn = document.getElementById('signInBtn');
+        const avatarEl = document.querySelector('.avatar');
+        if (uid) {
+          if (signInBtn) signInBtn.style.display = 'none';
+          if (avatarEl) avatarEl.style.display = '';
+        } else {
+          if (signInBtn) { signInBtn.style.display = ''; signInBtn.onclick = () => window.location.href = '/home'; }
+          if (avatarEl) avatarEl.style.display = 'none';
+        }
+      } catch(_) {}
+
       await loadProfileFromServer();
       document.getElementById('themeLight').addEventListener('click', ()=>applyTheme('light'));
       document.getElementById('themeDark').addEventListener('click',  ()=>applyTheme('dark'));
+      markActiveNav();
     });
+
+  function markActiveNav(){
+    const path = window.location.pathname || '/';
+    document.querySelectorAll('.nav-left .home-button, .nav-left .nav-button').forEach(btn => {
+      const p = btn.getAttribute('data-path');
+      if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+        btn.classList.add('nav-disabled');
+      }
+    });
+  }
+
+  // Immediate active state mark (no DOMContentLoaded delay)
+  (function(){
+    try{
+      var path = window.location.pathname || '/';
+      var btns = document.querySelectorAll('.nav-left .home-button, .nav-left .nav-button, .nav-left .admin-button');
+      for (var i=0; i<btns.length; i++){
+        var btn = btns[i];
+        var p = btn.getAttribute('data-path');
+        if (p && (p === path || (p === '/home' && (path === '/' || path === '/home')))){
+          btn.classList.add('nav-disabled');
+        }
+      }
+    }catch(_){ }
+  })();
   </script>
 </body>
 </html>

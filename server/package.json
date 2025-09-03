@@ -7,7 +7,9 @@
     "dev": "nodemon ./src/index.js",
     "test": "jest --passWithNoTests",
     "import-postcodes": "node ./scripts/importPostcodes.js",
-    "import-postcodes:sample": "node ./scripts/importPostcodes.js sample"
+    "import-postcodes:comprehensive": "node ./scripts/importPostcodes.js",
+    "import-postcodes:official": "node ./scripts/importPostcodes.js --official",
+    "import-postcodes:csv": "node ./scripts/importPostcodes.js"
   },
   "dependencies": {
     "@emailjs/nodejs": "^5.0.2",

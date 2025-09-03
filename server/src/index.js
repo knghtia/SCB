@@ -554,8 +554,8 @@ app.post('/api/boxes/report', authenticateFirebase, async (req, res) => {
     }
 });
 
-// Get postcodes - search functionality for admin
-app.get('/api/postcodes', authenticateFirebase, requireRole('admin'), async (req, res) => {
+// Get postcodes - search functionality for authenticated users
+app.get('/api/postcodes', authenticateFirebase, async (req, res) => {
     try {
         const { search, limit = 10 } = req.query;
         

@@ -14,10 +14,62 @@
     .empty { padding: 16px; color: #666; }
   .status-normal { color: #0a7a0a; font-weight:600; }
   .status-issue { color: #a00; font-weight:600; }
+
+    /* Navbar (consistent with other pages) */
+    .navbar{
+      background:#ffffffee;
+      padding:15px 30px;
+      display:flex; justify-content:space-between; align-items:center;
+      box-shadow:0 2px 6px rgba(0,0,0,.1);
+      backdrop-filter: blur(6px);
+      margin-bottom: 14px;
+    }
+    .navbar h1{ font-size:26px; color:#007bff; margin:0; }
+    .nav-right{ display:flex; align-items:center; gap:15px; }
+    .sign-in-button, .home-button{
+      cursor:pointer; font-weight:600; color:#007bff; background:#fff;
+      border:1px solid #007bff; padding:8px 16px; border-radius:6px; transition:.3s; text-decoration:none;
+    }
+    .sign-in-button:hover, .home-button:hover{ background:#007bff; color:#fff; }
+    .avatar{ font-weight:700; color:green; white-space:nowrap; }
   </style>
 </head>
 <body>
   <script src="/auth.js"></script>
+  <!-- Standard Navbar -->
+  <div class="navbar">
+    <h1>Smart Courier Box</h1>
+    <div class="nav-right">
+      <span id="signInBtn" class="sign-in-button">Sign In</span>
+      <span id="avatar" class="avatar" style="display:none;">
+        <a href="/profile" id="profileLink" style="text-decoration:none; color:green;">
+          👤 <span id="userEmailDisplay"></span>
+        </a> |
+        <a href="#" onclick="logout()">Logout</a>
+      </span>
+      <button class="home-button" onclick="window.location.href='/home'">🏠 Home</button>
+    </div>
+  </div>
+
+  <script>
+    // Minimal navbar UI helpers
+    function adminIsLoggedIn(){ try { return !!localStorage.getItem('uid'); } catch(e){ return false; } }
+    function adminGetEmail(){
+      try { const e = localStorage.getItem('email'); if (e) return e; } catch(e){}
+      try { if (window.SCBAuth && SCBAuth.getEmailSync) return SCBAuth.getEmailSync(); } catch(e){}
+      return '';
+    }
+    function updateAdminNavbarUI(){
+      const signInBtn = document.getElementById('signInBtn');
+      const avatar = document.getElementById('avatar');
+      const emailEl = document.getElementById('userEmailDisplay');
+      const loggedIn = adminIsLoggedIn();
+      if (signInBtn) signInBtn.style.display = loggedIn ? 'none' : 'inline-block';
+      if (avatar) avatar.style.display = loggedIn ? 'inline-block' : 'none';
+      if (emailEl) emailEl.textContent = loggedIn ? (adminGetEmail() || '') : '';
+    }
+    document.addEventListener('DOMContentLoaded', updateAdminNavbarUI);
+  </script>
   <div class="nav">
     <button onclick="window.location.href='/profile'">Back to Profile</button>
     <button onclick="logout()">Logout</button>
@@ -120,6 +172,8 @@
     }
   // In-memory store of boxes fetched from server
   window.boxesData = [];
+  // Cache deliveries by area/postCode to reduce duplicate API calls
+  window.areaDeliveriesCache = {};
   // sort state: 'none' | 'asc' | 'desc'
   let recentSort = 'none';
   let statusSort = 'none';
@@ -158,19 +212,31 @@
         const id = b.id || '';
         const status = (b.status || 'working');
         const statusClass = (String(status).toLowerCase() === 'issue') ? 'status-issue' : 'status-normal';
-        let recent = '';
-        if (b.recentDeliveryCreatedAt) {
-          const formatted = formatTimestamp(b.recentDeliveryCreatedAt);
-          recent = formatted || '';
-        } else {
-          recent = '';
-        }
+  // We'll populate recent delivery via client fetch (deliveriesModal logic)
+  let recent = '';
 
         // Format address data
         const address = b.address || {};
         const displayCity = address.city || '';
         const fullAddress = address.streetNumber && address.streetName ? 
           `${address.streetNumber} ${address.streetName}, ${address.city}` : displayCity;
+
+        // Derive postCode and a proper 12-digit serial for this box
+        const idParts = (id || '').split('-');
+        const pc = (b.postCode || (idParts[0] || '')).toString();
+        let fullSerial = '';
+        let seq8 = '';
+        const serialDigits = String(b.serialNumber || '').replace(/\D/g, '');
+        if (serialDigits.length === 12) {
+          fullSerial = serialDigits;
+          seq8 = serialDigits.slice(-8);
+        } else if (serialDigits.length === 8 && pc) {
+          seq8 = serialDigits;
+          fullSerial = `${pc}${serialDigits}`;
+        } else if (idParts.length > 1 && idParts[1]) {
+          seq8 = String(idParts[1]).replace(/\D/g, '').padStart(8, '0');
+          if (pc) fullSerial = `${pc}${seq8}`;
+        }
         
         return `<tr class="box-row">
           <td>${id}</td>
@@ -183,7 +249,14 @@
               data-description="${(b.description||'').replace(/"/g,'&quot;')}">
             ${status}
           </td>
-          <td>${recent}</td>
+      <td class="recent-cell" style="${recent ? 'cursor:pointer; text-decoration:underline;' : ''}"
+        data-areaid="${pc}"
+        data-serial="${fullSerial}"
+        data-seq8="${seq8}"
+        data-boxid="${id}"
+        data-location="${fullAddress.replace(/\"/g,'&quot;')}">
+            ${recent || ''}
+          </td>
           <td>
             <button class="delete-btn" data-id="${id}">Delete</button>
             <button onclick="showReportForm('${id}')" style="margin-left:8px;">Report</button>
@@ -196,7 +269,8 @@
       document.querySelectorAll('.box-row').forEach(r => {
         const locationCell = r.querySelector('.location-cell');
         const statusCell = r.querySelector('.status-cell');
-        const deleteBtn = r.querySelector('.delete-btn');
+  const deleteBtn = r.querySelector('.delete-btn');
+  const recentCell = r.querySelector('.recent-cell');
 
         // Location click handler
         if (locationCell) {
@@ -212,6 +286,16 @@
           statusCell.addEventListener('click', () => {
             const desc = statusCell.getAttribute('data-description') || '';
             openDescriptionWindow(desc || 'No status description available');
+          });
+        }
+
+        // Recent delivery click handler -> open deliveries list for this box
+        if (recentCell) {
+          recentCell.addEventListener('click', () => {
+            const areaId = recentCell.getAttribute('data-areaid') || '';
+            const serial = recentCell.getAttribute('data-serial') || '';
+            const loc = recentCell.getAttribute('data-location') || displayCity || '';
+            openDeliveriesWindow(areaId, serial, loc);
           });
         }
 
@@ -231,6 +315,61 @@
               alert('Delete failed: ' + (e.message || e));
             }
           });
+        }
+
+  // Use deliveriesModal logic to populate recent delivery for each box:
+  // fetch all deliveries via areaId, filter by exact serial, then pick latest timestamp
+  if (recentCell) {
+          (async () => {
+            try {
+              const serial = (recentCell.getAttribute('data-serial') || '').replace(/\D/g, '');
+              const areaId = recentCell.getAttribute('data-areaid') || '';
+              if (!areaId) return;
+              // Fetch deliveries using same endpoint as deliveriesModal with simple per-area cache
+              let data = window.areaDeliveriesCache[areaId];
+              if (!data) {
+                const res = await SCBAuth.fetch(`/api/parcels?areaId=${encodeURIComponent(areaId)}`);
+                if (!res.ok) return;
+                data = await res.json();
+                window.areaDeliveriesCache[areaId] = data;
+              }
+              if (!data || !data.length) return;
+              // Filter by exact serial match like modal does
+              const serialNorm = serial.replace(/^0+/, '') || serial;
+              let arr = data;
+              if (serialNorm) {
+                arr = data.filter(d => {
+                  const ps = String(d.serialNumber || d.serial || '').replace(/\D/g, '');
+                  const pnorm = ps.replace(/^0+/, '') || ps;
+                  return pnorm === serialNorm;
+                });
+              }
+              if (!arr || !arr.length) return;
+              // Sort newest first (deliveredAt > date > createdAt)
+              arr.sort((a,b) => {
+                const ta = a.deliveredAt || a.date || a.createdAt || null;
+                const tb = b.deliveredAt || b.date || b.createdAt || null;
+                const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                return vb - va;
+              });
+              const ts = arr[0].deliveredAt || arr[0].date || arr[0].createdAt || null;
+              const formatted = formatTimestamp(ts);
+              if (formatted) {
+                recentCell.textContent = formatted;
+                recentCell.style.cursor = 'pointer';
+                recentCell.style.textDecoration = 'underline';
+                // Update in-memory boxesData so sorting by recent works with computed value
+                try {
+                  const bid = recentCell.getAttribute('data-boxid');
+                  if (bid && window.boxesData && Array.isArray(window.boxesData)) {
+                    const idx = window.boxesData.findIndex(x => x && x.id === bid);
+                    if (idx >= 0) window.boxesData[idx].recentDeliveryCreatedAt = ts;
+                  }
+                } catch(_) {}
+              }
+            } catch (_) { /* ignore */ }
+          })();
         }
       });
     }

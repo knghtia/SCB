@@ -364,6 +364,59 @@ app.post('/api/parcels', authenticateFirebase, async (req, res) => {
     }
 });
 
+// Public endpoint used by the email link page to create a parcel without requiring client auth
+// Body: { email, qrKeyId, areaId, serialNumber, deliveryAddress?, courierId? }
+app.post('/api/parcels/email-link', async (req, res) => {
+    try {
+        const { email, qrKeyId, areaId, serialNumber, deliveryAddress = null, courierId = null } = req.body || {};
+        if (!email || !qrKeyId) return res.status(400).json({ error: 'Missing email or qrKeyId' });
+
+        // Find recipient UID by email
+        const usersRef = db.collection('users');
+        const snap = await usersRef.where('email', '==', String(email)).limit(1).get();
+        const recipientId = (!snap.empty) ? snap.docs[0].id : null;
+
+        // Derive postCode from areaId when possible (4 digits)
+        let postCode = null;
+        if (areaId !== undefined && areaId !== null) {
+            const digits = String(areaId).replace(/\D/g, '');
+            if (digits) postCode = digits.padStart(4, '0').slice(-4);
+        }
+
+        // Normalize serial number similar to /api/parcels route
+        let finalSerial = null;
+        if (serialNumber !== undefined && serialNumber !== null) {
+            const sRaw = String(serialNumber).replace(/\D/g, '');
+            if (postCode && /^[0-9]{1,8}$/.test(sRaw)) {
+                const seq8 = sRaw.padStart(8, '0');
+                finalSerial = `${postCode}${seq8}`;
+            } else if (/^[0-9]+$/.test(sRaw)) {
+                finalSerial = sRaw.padStart(12, '0');
+            } else {
+                finalSerial = String(serialNumber);
+            }
+        }
+
+        await db.collection('parcels').add({
+            courierId,
+            createdAt: admin.firestore.FieldValue.serverTimestamp(),
+            deliveredAt: admin.firestore.FieldValue.serverTimestamp(),
+            deliveryAddress,
+            qrKeyId,
+            recipientId,
+            retrievedAt: null,
+            status: null,
+            postCode,
+            areaId: areaId || null,
+            serialNumber: finalSerial
+        });
+        return res.json({ success: true });
+    } catch (e) {
+        console.error('email-link parcel creation failed', e);
+        res.status(500).json({ error: e.message });
+    }
+});
+
 // Public endpoint to mark a parcel as retrieved using qrKeyId
 // Uses Admin SDK; optionally includes auth if available but does not require it
 app.post('/api/parcels/retrieve', async (req, res) => {
@@ -419,26 +472,39 @@ app.get('/api/boxes', authenticateFirebase, async (req, res) => {
                     if (targetSerial) {
                         const seqDigits = digits.replace(/^0+/, '') || digits;
                         try {
-                            const pSnap = await db.collection('parcels').where('postCode', '==', postCode).get();
-                            if (!pSnap.empty) {
-                                const parcels = pSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-                                const matches = parcels.filter(d => {
-                                    const ps = String(d.serialNumber || d.serial || '').replace(/\D/g, '');
-                                    const pnorm = ps.replace(/^0+/, '') || ps;
-                                    return pnorm === seqDigits;
-                                });
-                                if (matches.length) {
-                                    matches.sort((a, b) => {
-                                        const ta = a.date || a.createdAt || null;
-                                        const tb = b.date || b.createdAt || null;
-                                        const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
-                                        const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
-                                        return vb - va;
-                                    });
-                                    const p = matches[0];
-                                    b.recentDeliveryCreatedAt = p.createdAt || p.date || null;
-                                    found = true;
+                            // First try direct match on normalized 12-digit serialNumber
+                            let matches = [];
+                            try {
+                                const directSnap = await db.collection('parcels').where('serialNumber', '==', targetSerial).get();
+                                if (!directSnap.empty) {
+                                    matches = directSnap.docs.map(d => ({ id: d.id, ...d.data() }));
                                 }
+                            } catch (_) {}
+
+                            // Fallback: filter by postCode, then by sequence digits
+                            if (!matches.length) {
+                                const pSnap = await db.collection('parcels').where('postCode', '==', postCode).get();
+                                if (!pSnap.empty) {
+                                    const parcels = pSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+                                    matches = parcels.filter(d => {
+                                        const ps = String(d.serialNumber || d.serial || '').replace(/\D/g, '');
+                                        const pnorm = ps.replace(/^0+/, '') || ps;
+                                        return pnorm === seqDigits;
+                                    });
+                                }
+                            }
+
+                            if (matches.length) {
+                                matches.sort((a, b) => {
+                                    const ta = a.deliveredAt || a.date || a.createdAt || null;
+                                    const tb = b.deliveredAt || b.date || b.createdAt || null;
+                                    const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                                    const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                                    return vb - va;
+                                });
+                                const p = matches[0];
+                                b.recentDeliveryCreatedAt = p.deliveredAt || p.createdAt || p.date || null;
+                                found = true;
                             }
                         } catch (err) {
                             console.warn('box-specific numeric parcel lookup failed', err && err.message ? err.message : err);
@@ -594,8 +660,8 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
             const snap = await parcelsRef.where('postCode', '==', postCode).get();
             let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             data.sort((a, b) => {
-                const ta = a.date || a.createdAt || null;
-                const tb = b.date || b.createdAt || null;
+                const ta = a.deliveredAt || a.date || a.createdAt || null;
+                const tb = b.deliveredAt || b.date || b.createdAt || null;
                 const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
                 const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
                 return vb - va;
@@ -606,8 +672,8 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
             const snap = await parcelsRef.get();
             let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             data.sort((a, b) => {
-                const ta = a.date || a.createdAt || null;
-                const tb = b.date || b.createdAt || null;
+                const ta = a.deliveredAt || a.date || a.createdAt || null;
+                const tb = b.deliveredAt || b.date || b.createdAt || null;
                 const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
                 const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
                 return vb - va;

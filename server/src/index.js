@@ -46,6 +46,11 @@ if (!publicDir) {
     publicDir = path.join(__dirname, '..', '..', 'public');
     console.warn('Warning: public directory not found in candidate locations, defaulting to', publicDir);
 }
+// Serve admin.html explicitly (client will gate access via /api/me)
+app.get('/admin.html', (req, res) => {
+    res.sendFile(path.join(publicDir, 'admin.html'));
+});
+
 // Serve register.html as the default index page instead of index.html
 app.use(express.static(publicDir, { index: 'register.html' }));
 
@@ -63,10 +68,45 @@ app.get("/profile", (req, res) => {
 
 });
 
-// Admin page (simple static admin UI)
+// Admin page (simple static admin UI) — client-side gate via /api/me
 app.get("/admin", (req, res) => {
     res.sendFile(path.join(publicDir, "admin.html"));
 
+});
+
+// Lightweight identity/role endpoint for client gating
+app.get('/api/me', authenticateFirebase, async (req, res) => {
+    try {
+        const uid = req.user.uid;
+        const email = req.user.email || null;
+        let role = null;
+        let isAdmin = false;
+
+        // From custom claims
+        const claims = req.user.claims || {};
+        if (typeof claims.role === 'string') role = claims.role;
+        if (claims.admin === true) isAdmin = true;
+
+        // Fallback to Firestore
+        if (!role || !isAdmin) {
+            try {
+                const udoc = await db.collection('users').doc(uid).get();
+                if (udoc.exists) {
+                    const d = udoc.data() || {};
+                    if (!role && d.role) role = d.role;
+                    if (!isAdmin && (String(d.role || '').toLowerCase() === 'admin')) isAdmin = true;
+                }
+            } catch (_) {}
+        }
+
+        // Normalize role
+        const normalizedRole = (role && String(role).toLowerCase() === 'admin') || isAdmin ? 'admin' : 'user';
+        if (normalizedRole === 'admin') isAdmin = true;
+
+        res.json({ uid, email, role: normalizedRole, isAdmin });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
 });
 
 app.get("/qr", (req, res) =>{

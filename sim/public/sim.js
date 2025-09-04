@@ -7,7 +7,7 @@ const SystemState = {
 };
 
 const areaID = "0000";
-const serID = 4;
+const serID = 1;
 
 let currentState = SystemState.READY;
 let generatedCode = null;

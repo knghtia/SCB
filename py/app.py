@@ -1,530 +1,451 @@
-#!/usr/bin/env python3
 """
-Physical Smart Courier Box controller for Raspberry Pi
+Raspberry Pi Smart Courier Box app (OpenCV camera + solenoid)
 
-Mirrors the behavior of sim/public/sim.js:
-- WAITING/READY: wait for start button press
-- SCANNING_EMAIL: use camera to scan a recipient-email QR (base64-encoded email)
-- CODE_GENERATED: generate a 4-digit pickup code, display QR on OLED, activate actuator to lock
-- SCANNING_PICKUP_CODE: scan pickup QR (base64-encoded 4-digit code or master code 8080)
-- OPENED: activate actuator to open, show success, then reset
+Mimics sim/public/sim.js state machine using:
+- OpenCV (V4L2) for live video frames
+- pyzbar for QR decoding
+- qrcode (Pillow) + OpenCV for showing the pickup QR to the recipient
+- RPi.GPIO to control a solenoid/relay on BCM pin 18 (active LOW by default)
 
-Assumptions (reasonable defaults):
-- One physical button wired to a GPIO pin to advance modes
-- One GPIO pin drives the linear actuator via a relay/driver (simple pulse to toggle)
-- Camera available via OpenCV (VideoCapture(0))
-- OLED available via either luma.oled or Adafruit libraries; code falls back to saving the QR to disk
+Flow:
+- READY -> press Enter to start delivery
+- SCANNING_EMAIL -> scan recipient email QR (base64 encoded email)
+- CODE_GENERATED -> generate pickup code + QR URL; display QR and LOCK solenoid
+- SCANNING_PICKUP_CODE -> scan pickup QR (base64 of 4-digit code or master code)
+- OPENED -> UNLOCK, brief pause, reset to READY
 
-Configure pins and timing below.
-
-Requirements: see `py/requirements.txt` for the Python packages recommended for full functionality.
-
-Run on the Pi: python3 py/app.py
+Assumptions:
+- Relay/solenoid is active-low like in py/dev/solenoid_test.py (GPIO 18: LOW=engaged/lock, HIGH=disengaged/unlock)
+- A desktop/HDMI display is available to show camera preview and QR image. If headless, disable windows in code and use logs.
 """
 
 import base64
-import io
-import logging
-import signal
+import os
+import random
+import re
 import sys
-import threading
 import time
-from enum import Enum
+from dataclasses import dataclass
+from typing import Optional
+from urllib.parse import urlparse, parse_qs
+
+import cv2
+import numpy as np
+from pyzbar.pyzbar import decode as zbar_decode
 
 try:
-    import cv2
-except Exception as e:
-    print("Missing OpenCV (cv2). Install opencv-python")
-    raise
-
-from PIL import Image, ImageDraw
+    import RPi.GPIO as GPIO
+except Exception:
+    GPIO = None  # Allow import on non-Pi for development
 
 try:
     import qrcode
 except Exception:
-    print("Missing qrcode package. Install qrcode[pil]")
-    raise
+    qrcode = None
 
-try:
-    from pyzbar import pyzbar
-except Exception:
-    print("Missing pyzbar. Install pyzbar")
-    raise
 
-# GPIO libraries: try gpiozero (friendly), fallback to RPi.GPIO
-GPIO_AVAILABLE = False
-try:
-    from gpiozero import Button, OutputDevice
-    GPIO_AVAILABLE = True
-except Exception:
+class SystemState:
+    READY = "ready"
+    SCANNING_EMAIL = "scanning_email"
+    CODE_GENERATED = "code_generated"
+    SCANNING_PICKUP_CODE = "scanning_pickup_code"
+    OPENED = "opened"
+
+
+MASTER_CODE = "8080"
+AREA_ID = "0000"
+SER_ID = 1
+
+
+def btoa(s: str) -> str:
+    return base64.b64encode(s.encode("utf-8")).decode("utf-8")
+
+
+def atob(s: str) -> str:
+    return base64.b64decode(s).decode("utf-8")
+
+
+def is_valid_email_b64(email_b64: str) -> bool:
     try:
-        import RPi.GPIO as GPIO
-        GPIO_AVAILABLE = True
+        decoded = atob(email_b64)
     except Exception:
-        GPIO_AVAILABLE = False
+        return False
+    # Basic email regex similar to sim.js
+    return re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", decoded) is not None
 
-# OLED display support: try luma.oled first, then Adafruit SSD1306
-OLED_DRIVER = None
-try:
-    from luma.core.interface.serial import i2c
-    from luma.oled.device import ssd1306
-    from luma.core.render import canvas
-    OLED_DRIVER = 'luma'
-except Exception:
+
+def generate_pickup_code() -> str:
+    return str(random.randint(1000, 9999))
+
+
+def _extract_query_param(s: str, key: str) -> Optional[str]:
     try:
-        import board
-        import busio
-        from digitalio import DigitalInOut
-        import adafruit_ssd1306
-        OLED_DRIVER = 'adafruit'
+        if s.startswith("http://") or s.startswith("https://"):
+            parsed = urlparse(s)
+            qs = parse_qs(parsed.query)
+            vals = qs.get(key)
+            if vals:
+                return vals[0]
     except Exception:
-        OLED_DRIVER = None
-
-logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
-log = logging.getLogger('scb')
-
-
-class SystemState(Enum):
-    READY = 'ready'
-    SCANNING_EMAIL = 'scanning_email'
-    CODE_GENERATED = 'code_generated'
-    SCANNING_PICKUP_CODE = 'scanning_pickup_code'
-    OPENED = 'opened'
-
-
-# ====== Configuration - adjust pins and durations for your hardware ======
-BUTTON_PIN = 17              # GPIO pin for the physical button (BCM numbering)
-ACTUATOR_PIN = 27            # If single-pin: relay trigger; if H-bridge: EN/PWM pin
-ACTUATOR_PULSE_SEC = 0.6     # how long to drive actuator to toggle (open/close)
-
-# H-bridge mode (e.g., DRV8231A): set to 'hbridge' and assign a DIR pin.
-# Add 'solenoid' for one-pin spring-return lock: open() pulses, close() no-op.
-ACTUATOR_MODE = 'solenoid'   # 'single', 'hbridge', or 'solenoid'
-ACTUATOR_DIR_PIN = 22        # used only for 'hbridge'
-ACTUATOR_OPEN_SEC = 4.0
-ACTUATOR_CLOSE_SEC = 4.0     # run time to fully close
-
-SCAN_TIMEOUT = 30            # seconds to wait while scanning
-OLED_I2C_ADDR = 0x3C         # common SSD1306 I2C address
-MASTER_CODE = '8080'
-AREA_ID = "00"
-SER_ID = 4
-# =======================================================================
-
-
-class PhysicalActuator:
-    def __init__(self, pin=ACTUATOR_PIN, dir_pin=None, mode: str = ACTUATOR_MODE):
-        self.pin = pin
-        self.dir_pin = dir_pin
-        self.mode = mode if (mode in ('single', 'hbridge', 'solenoid') and (mode != 'hbridge' or dir_pin is not None)) else 'single'
-        self._using_gpiozero = False
-        self.dev = None
-        self.dir_dev = None
-
-        if not GPIO_AVAILABLE:
-            return
-
-        try:
-            from gpiozero import OutputDevice
-            if self.mode == 'single':
-                self.dev = OutputDevice(pin)
-            else:
-                self.en_dev = OutputDevice(pin)   # EN/PWM (we drive full speed)
-                self.dir_dev = OutputDevice(dir_pin)
-            self._using_gpiozero = True
-        except Exception:
-            try:
-                import RPi.GPIO as GPIO
-                self.GPIO = GPIO
-                GPIO.setmode(GPIO.BCM)
-                if self.mode == 'single':
-                    GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
-                else:
-                    GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)       # EN
-                    GPIO.setup(dir_pin, GPIO.OUT, initial=GPIO.LOW)   # DIR
-            except Exception:
-                log.warning('GPIO available but failed to initialize actuator')
-
-    def pulse(self, duration=ACTUATOR_PULSE_SEC):
-        log.info('Actuator pulse %ss', duration)
-        if not GPIO_AVAILABLE:
-            log.warning('GPIO not available; skipping actuator pulse')
-            return
-        if self.mode != 'single':
-            # Fallback behavior if called in hbridge mode: brief enable with current DIR
-            self._drive_enabled(duration=duration)
-            return
-        try:
-            if self._using_gpiozero:
-                self.dev.on()
-                time.sleep(duration)
-                self.dev.off()
-            else:
-                self.GPIO.output(self.pin, self.GPIO.HIGH)
-                time.sleep(duration)
-                self.GPIO.output(self.pin, self.GPIO.LOW)
-        except Exception as e:
-            log.exception('Failed to pulse actuator: %s', e)
-
-    def open(self, duration=ACTUATOR_OPEN_SEC):
-        if self.mode == 'hbridge':
-            self._drive_dir(dir_high=True, duration=duration)
-            return
-        if self.mode == 'solenoid':
-            # Energize coil briefly to unlatch/open
-            self.pulse(duration=max(0.2, ACTUATOR_PULSE_SEC))
-            return
-        # 'single' legacy: pulse a toggling driver
-        self.pulse(duration=ACTUATOR_PULSE_SEC)
-
-    def close(self, duration=ACTUATOR_CLOSE_SEC):
-        if self.mode == 'hbridge':
-            self._drive_dir(dir_high=False, duration=duration)
-            return
-        if self.mode == 'solenoid':
-            # Spring returns; locked when unpowered
-            log.info('Solenoid close: no-op (locked unpowered)')
-            return
-        # 'single' legacy: pulse a toggling driver
-        self.pulse(duration=ACTUATOR_PULSE_SEC)
-
-    # --- helpers for hbridge ---
-    def _drive_dir(self, dir_high: bool, duration: float):
-        if not GPIO_AVAILABLE:
-            log.warning('GPIO not available; skipping drive')
-            return
-        try:
-            if self._using_gpiozero:
-                if dir_high:
-                    self.dir_dev.on()
-                else:
-                    self.dir_dev.off()
-                self.en_dev.on()
-                time.sleep(duration)
-                self.en_dev.off()
-            else:
-                self.GPIO.output(self.dir_pin, self.GPIO.HIGH if dir_high else self.GPIO.LOW)
-                self.GPIO.output(self.pin, self.GPIO.HIGH)  # EN on
-                time.sleep(duration)
-                self.GPIO.output(self.pin, self.GPIO.LOW)   # EN off
-        except Exception as e:
-            log.exception('Failed to drive actuator: %s', e)
-
-    def _drive_enabled(self, duration: float):
-        # Enable output for a duration using current DIR state
-        try:
-            if self._using_gpiozero:
-                self.en_dev.on()
-                time.sleep(duration)
-                self.en_dev.off()
-            else:
-                self.GPIO.output(self.pin, self.GPIO.HIGH)
-                time.sleep(duration)
-                self.GPIO.output(self.pin, self.GPIO.LOW)
-        except Exception as e:
-            log.exception('Failed to enable actuator: %s', e)
-
-
-class PhysicalButton:
-    def __init__(self, pin=BUTTON_PIN, callback=None):
-        self.pin = pin
-        self.callback = callback
-        self._using_gpiozero = False
-        if GPIO_AVAILABLE:
-            try:
-                from gpiozero import Button as GZButton
-                self.btn = GZButton(pin, pull_up=True)
-                self.btn.when_pressed = self._on_press
-                self._using_gpiozero = True
-            except Exception:
-                try:
-                    import RPi.GPIO as GPIO
-                    self.GPIO = GPIO
-                    GPIO.setmode(GPIO.BCM)
-                    GPIO.setup(pin, GPIO.IN, pull_up_down=GPIO.PUD_UP)
-                    GPIO.add_event_detect(pin, GPIO.FALLING, callback=self._on_press, bouncetime=200)
-                except Exception:
-                    log.warning('GPIO available but failed to initialize button')
-                    self.btn = None
-        else:
-            self.btn = None
-
-    def _on_press(self, *args):
-        log.info('Button pressed')
-        if self.callback:
-            try:
-                self.callback()
-            except Exception:
-                log.exception('Button callback failed')
-
-
-class OLEDDisplay:
-    def __init__(self):
-        self.driver = OLED_DRIVER
-        self.device = None
-        if self.driver == 'luma':
-            try:
-                serial = i2c(port=1, address=OLED_I2C_ADDR)
-                self.device = ssd1306(serial)
-            except Exception:
-                log.exception('Failed to init luma OLED')
-                self.device = None
-        elif self.driver == 'adafruit':
-            try:
-                i2c_bus = busio.I2C(board.SCL, board.SDA)
-                self.device = adafruit_ssd1306.SSD1306_I2C(128, 64, i2c_bus, addr=OLED_I2C_ADDR)
-            except Exception:
-                log.exception('Failed to init adafruit OLED')
-                self.device = None
-        else:
-            log.warning('No OLED driver available; will save QR to disk instead')
-
-    def show_image(self, pil_img: Image.Image):
-        """Draw a PIL image (mode '1' or 'RGB') to the OLED.
-        Falls back to saving to /tmp/pickup_qr.png if no OLED driver present.
-        """
-        if self.device is None:
-            path = '/tmp/pickup_qr.png'
-            pil_img.save(path)
-            log.info('Saved QR to %s (OLED not available)', path)
-            return
-
-        img = pil_img.convert('1')
-        try:
-            if self.driver == 'luma':
-                with canvas(self.device) as draw:
-                    self.device.display(img)
-            elif self.driver == 'adafruit':
-                # adafruit expects a 1-bit bytearray or Image
-                self.device.image(img)
-                self.device.show()
-        except Exception:
-            log.exception('Failed to draw to OLED; saving image instead')
-            path = '/tmp/pickup_qr.png'
-            pil_img.save(path)
-            log.info('Saved QR to %s', path)
-
-
-class CameraScanner:
-    def __init__(self, camera_idx=0):
-        self.cap = cv2.VideoCapture(camera_idx)
-        if not self.cap.isOpened():
-            raise RuntimeError('Failed to open camera index %s' % camera_idx)
-
-    def read_frame(self):
-        ret, frame = self.cap.read()
-        if not ret:
-            raise RuntimeError('Failed to grab frame from camera')
-        return frame
-
-    def scan_for_qr(self, timeout=SCAN_TIMEOUT):
-        """Scan frames until a QR code is found or timeout (seconds).
-        Returns the decoded text or None on timeout.
-        """
-        log.info('Starting camera scan for up to %ss', timeout)
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            frame = self.read_frame()
-            decoded = pyzbar.decode(frame)
-            if decoded:
-                text = decoded[0].data.decode('utf-8')
-                log.info('QR decoded: %s', text)
-                return text
-            # small sleep to yield
-            time.sleep(0.05)
-        log.info('Camera scan timed out')
         return None
+    return None
 
-    def release(self):
+
+def extract_email_b64(s: str) -> Optional[str]:
+    # Accept either raw base64 or URL containing e=<b64>
+    if is_valid_email_b64(s):
+        return s
+    e = _extract_query_param(s, "e")
+    if e and is_valid_email_b64(e):
+        return e
+    return None
+
+
+def extract_pickup_code(s: str) -> Optional[str]:
+    # Accept: raw base64 of code, raw 4-digit code, or URL c=<b64>
+    # 1) raw base64
+    try:
+        decoded = atob(s)
+        if re.fullmatch(r"\d{4}", decoded) or decoded == MASTER_CODE:
+            return decoded
+    except Exception:
+        pass
+    # 2) raw 4-digit
+    if re.fullmatch(r"\d{4}", s) or s == MASTER_CODE:
+        return s
+    # 3) URL param c=
+    c = _extract_query_param(s, "c")
+    if c:
+        try:
+            decoded = atob(c)
+            if re.fullmatch(r"\d{4}", decoded) or decoded == MASTER_CODE:
+                return decoded
+        except Exception:
+            pass
+    return None
+
+
+@dataclass
+class Solenoid:
+    pin: int = 18
+    active_low: bool = True
+
+    def __post_init__(self):
+        if GPIO is None:
+            raise RuntimeError("RPi.GPIO not available. Run on Raspberry Pi with GPIO.")
+        GPIO.setwarnings(False)
+        GPIO.setmode(GPIO.BCM)
+        GPIO.setup(self.pin, GPIO.OUT)
+        # Default to unlocked (disengaged)
+        self.unlock()
+
+    def lock(self):
+        # Engage relay/solenoid to lock
+        value = GPIO.LOW if self.active_low else GPIO.HIGH
+        GPIO.output(self.pin, value)
+
+    def unlock(self):
+        # Disengage relay/solenoid to unlock
+        value = GPIO.HIGH if self.active_low else GPIO.LOW
+        GPIO.output(self.pin, value)
+
+    def cleanup(self):
+        try:
+            self.unlock()
+        finally:
+            GPIO.cleanup(self.pin)
+
+
+class Camera:
+    def __init__(self, device: int = 0, width: int = 1280, height: int = 720):
+        self.cap = cv2.VideoCapture(device)
+        if width:
+            self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        if height:
+            self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        # Prefer MJPG for USB webcams to boost FPS
+        codec = os.getenv("CAM_CODEC", "MJPG").upper()
+        try:
+            if codec:
+                fourcc = cv2.VideoWriter_fourcc(*codec)
+                self.cap.set(cv2.CAP_PROP_FOURCC, fourcc)
+        except Exception:
+            pass
+        # Request target FPS only if explicitly provided (some drivers fail otherwise)
+        try:
+            cam_fps_env = os.getenv("CAM_FPS", "30")
+            if cam_fps_env:
+                target_fps = int(cam_fps_env)
+                self.cap.set(cv2.CAP_PROP_FPS, target_fps)
+        except Exception:
+            pass
+        if not self.cap.isOpened():
+            raise RuntimeError("Failed to open camera device with OpenCV. Ensure a V4L2 camera is connected.")
+        # Warm-up and report actual negotiated settings
+        time.sleep(0.2)
+        try:
+            actual_w = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            actual_h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            actual_fps = float(self.cap.get(cv2.CAP_PROP_FPS) or 0)
+            print(f"Camera opened: device={device} {actual_w}x{actual_h} @ {actual_fps:.1f} fps (codec={codec})")
+        except Exception:
+            pass
+
+        # Low-latency threaded reader that always keeps the latest frame
+        import threading
+        self._lock = threading.Lock()
+        self._frame = None  # type: Optional[np.ndarray]
+        self._running = True
+        self._thread = threading.Thread(target=self._reader, name="CameraReader", daemon=True)
+        self._thread.start()
+
+    def _reader(self):
+        while self._running:
+            ok, frame = self.cap.read()
+            if not ok:
+                time.sleep(0.005)
+                continue
+            with self._lock:
+                self._frame = frame
+
+    def get_frame(self) -> np.ndarray:
+        # Return the latest captured frame with minimal latency; do not read from main thread
+        # Wait up to ~1s for first frame
+        deadline = time.time() + 1.0
+        while time.time() < deadline:
+            with self._lock:
+                if self._frame is not None:
+                    return self._frame
+            time.sleep(0.005)
+        raise RuntimeError("Failed to read frame from camera")
+
+    def stop(self):
+        try:
+            self._running = False
+            if hasattr(self, "_thread") and self._thread.is_alive():
+                self._thread.join(timeout=0.5)
+        except Exception:
+            pass
         try:
             self.cap.release()
         except Exception:
             pass
 
 
-class SmartCourierBoxApp:
-    def __init__(self):
-        self.state = SystemState.READY
-        self.generated_code = None
-        self.camera = CameraScanner()
-        # Initialize actuator for current mode
-        dir_pin = ACTUATOR_DIR_PIN if ACTUATOR_MODE == 'hbridge' else None
-        self.actuator = PhysicalActuator(pin=ACTUATOR_PIN, dir_pin=dir_pin, mode=ACTUATOR_MODE)
-        self.oled = OLEDDisplay()
-        self.button = PhysicalButton(callback=self.on_button)
-        self.lock = threading.Lock()
-        self._stop = False
+def decode_qr_from_frame(frame: np.ndarray) -> Optional[str]:
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    codes = zbar_decode(gray)
+    if not codes:
+        return None
+    # Return the first decoded string
+    try:
+        return codes[0].data.decode("utf-8")
+    except Exception:
+        return None
 
-    def update_state(self, new_state: SystemState):
-        with self.lock:
-            self.state = new_state
-            log.info('State -> %s', new_state.value)
-            if new_state == SystemState.READY:
-                self._show_message('System Ready', 'Press button to start')
-            elif new_state == SystemState.SCANNING_EMAIL:
-                self._show_message('Scan recipient email', 'Point camera at email QR')
-            elif new_state == SystemState.CODE_GENERATED:
-                self._show_message('Pickup code generated', 'Await pickup scan')
-            elif new_state == SystemState.SCANNING_PICKUP_CODE:
-                self._show_message('Scan pickup code', 'Point camera at pickup QR')
-            elif new_state == SystemState.OPENED:
-                self._show_message('Verified! Box Opened', 'Pickup completed')
 
-    def _show_message(self, line1, line2=''):
-        # Render a simple two-line message to OLED (or console/file)
-        img = Image.new('RGB', (128, 64), color='black')
-        draw = ImageDraw.Draw(img)
-        draw.text((0, 0), line1, fill='white')
-        draw.text((0, 20), line2, fill='white')
-        self.oled.show_image(img)
+def show_text_overlay(frame: np.ndarray, text: str) -> np.ndarray:
+    out = frame.copy()
+    cv2.rectangle(out, (0, 0), (out.shape[1], 40), (0, 0, 0), thickness=-1)
+    cv2.putText(out, text, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2, cv2.LINE_AA)
+    return out
 
-    def generate_pickup_code(self):
-        import random
-        self.generated_code = str(random.randint(1000, 9999))
-        log.info('Generated pickup code: %s', self.generated_code)
-        return self.generated_code
 
-    def show_pickup_qr(self):
-        # Build the full URL payload to match simulator:
-        # https://smart-courier-box.vercel.app/p?e=<email_b64>&c=<code_b64>&a=<area_b64>&s=<ser_b64>
-        # Use the originally scanned base64 email (self.scanned_email_b64) when available.
-        email_b64 = getattr(self, 'scanned_email_b64', None)
-        if email_b64 is None:
-            # fallback: base64-encode an empty email
-            email_b64 = base64.b64encode(b'').decode('utf-8')
-        code_b64 = base64.b64encode(self.generated_code.encode('utf-8')).decode('utf-8')
-        area_b64 = base64.b64encode(AREA_ID.encode('utf-8')).decode('utf-8')
-        ser_b64 = base64.b64encode(str(SER_ID).encode('utf-8')).decode('utf-8')
-        payload_url = (
-            f"https://smart-courier-box.vercel.app/p?e={email_b64}&c={code_b64}&a={area_b64}&s={ser_b64}"
-        )
-        # create a QR image sized for OLED
-        qr = qrcode.QRCode(box_size=2, border=1)
-        qr.add_data(payload_url)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white").convert('RGB')
-        # center QR on 128x64 canvas
-        canvas_img = Image.new('RGB', (128, 64), 'white')
-        w, h = img.size
-        x = max(0, (128 - w) // 2)
-        y = max(0, (64 - h) // 2)
-        canvas_img.paste(img, (x, y))
-        self.oled.show_image(canvas_img)
+def show_qr_window(url: str, window_name: str = "Pickup QR"):
+    """Generate a QR from URL, save it, and display it in its own window.
+    Always saves a PNG so you can verify the content on disk.
+    Set QR_FULLSCREEN=1 to display fullscreen.
+    """
+    if qrcode is None:
+        print("[WARN] qrcode module not installed. URL:", url)
+        return
 
-    def on_button(self):
-        # Button press advances actions depending on state
-        with self.lock:
-            st = self.state
-        if st == SystemState.READY:
-            # start scanning for recipient email
-            threading.Thread(target=self._scan_email_flow, daemon=True).start()
-        elif st == SystemState.CODE_GENERATED:
-            threading.Thread(target=self._scan_pickup_flow, daemon=True).start()
+    # Build a crisp QR image using qrcode library with explicit settings
+    qr = qrcode.QRCode(version=None, box_size=8, border=2)
+    qr.add_data(url)
+    qr.make(fit=True)
+    pil_img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+
+    qr_np = np.array(pil_img)
+    qr_bgr = cv2.cvtColor(qr_np, cv2.COLOR_RGB2BGR)
+
+    # Save to a predictable path for verification (default: ~/pickup_qr.png)
+    out_path = os.path.abspath(os.path.expanduser(os.environ.get("QR_SAVE_PATH", "~/pickup_qr.png")))
+    try:
+        cv2.imwrite(out_path, qr_bgr)
+        print(f"Saved pickup QR PNG to {out_path}")
+    except Exception as e:
+        print("[WARN] Failed to save QR PNG:", e)
+
+    # If headless or QR_SHOW not enabled, do not open a window
+    if os.environ.get("HEADLESS", "0") == "1":
+        return
+    if os.environ.get("QR_SHOW", "0").lower() not in ("1", "true", "yes", "on"):
+        print("QR_SHOW not enabled; QR image saved only (no window opened)")
+        return
+
+    # Optionally display fullscreen to avoid confusion with other windows
+    fullscreen = os.environ.get("QR_FULLSCREEN", "0").lower() in ("1", "true", "yes", "on")
+    if fullscreen:
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+        cv2.setWindowProperty(window_name, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
+    else:
+        cv2.namedWindow(window_name, cv2.WINDOW_AUTOSIZE)
+
+    # Read back the just-saved PNG and display that exact file
+    img_to_show = cv2.imread(out_path)
+    if img_to_show is None:
+        # Fallback to in-memory QR if reading fails
+        img_to_show = qr_bgr
+    cv2.imshow(window_name, img_to_show)
+    cv2.waitKey(1)
+
+
+def scan_loop(camera: Camera, status_text: str, predicate):
+    """
+    Display camera, overlay status_text, and return decoded string when predicate(decoded) is True.
+    Press 'q' to cancel (returns None).
+    """
+    last_decoded = None
+    # Optionally decode every N frames to reduce CPU usage and increase UI FPS
+    try:
+        decode_every = max(1, int(os.getenv("QR_DECODE_EVERY", "3")))
+    except Exception:
+        decode_every = 3
+    frame_idx = 0
+    while True:
+        frame = camera.get_frame()
+        frame = show_text_overlay(frame, status_text)
+        decoded = None
+        if frame_idx % decode_every == 0:
+            decoded = decode_qr_from_frame(frame)
+        frame_idx += 1
+        if decoded and decoded != last_decoded:
+            last_decoded = decoded
+            if predicate(decoded):
+                return decoded
+        if os.environ.get("HEADLESS", "0") == "1":
+            time.sleep(0.03)
         else:
-            log.info('Button press ignored in state %s', st.value)
-
-    def _scan_email_flow(self):
-        self.update_state(SystemState.SCANNING_EMAIL)
-        decoded = self.camera.scan_for_qr()
-        if decoded is None:
-            self._show_message('Scan timed out', 'Returning to ready')
-            time.sleep(2)
-            self.update_state(SystemState.READY)
-            return
-
-        # Email is expected to be base64-encoded in the QR
-        try:
-            # decoded is expected to be the base64 string representing the email
-            email = base64.b64decode(decoded).decode('utf-8')
-            # simple validation
-            if '@' not in email or '.' not in email:
-                raise ValueError('invalid email')
-            # store both the decoded email and the original base64 token
-            self.recipient_email = email
-            self.scanned_email_b64 = decoded
-        except Exception:
-            log.info('Invalid email QR: %s', decoded)
-            self._show_message('Invalid email QR', '')
-            time.sleep(2)
-            self.update_state(SystemState.READY)
-            return
-
-        # valid email -> generate pickup code and display QR
-        self.generate_pickup_code()
-        self.show_pickup_qr()
-        # lock box using actuator (drive to "closed" end)
-        self.actuator.close()
-        self.update_state(SystemState.CODE_GENERATED)
-
-    def _scan_pickup_flow(self):
-        self.update_state(SystemState.SCANNING_PICKUP_CODE)
-        decoded = self.camera.scan_for_qr()
-        if decoded is None:
-            self._show_message('Scan timed out', 'Returning to ready')
-            time.sleep(2)
-            self.update_state(SystemState.READY)
-            return
-
-        try:
-            decoded_plain = base64.b64decode(decoded).decode('utf-8')
-        except Exception:
-            decoded_plain = decoded
-
-        log.info('Pickup scan content -> %s', decoded_plain)
-        if decoded_plain == self.generated_code or decoded_plain == MASTER_CODE:
-            # success: open box (drive to "open" end)
-            self.camera.release()
-            self.actuator.open()
-            self.update_state(SystemState.OPENED)
-            time.sleep(3)
-            self.generated_code = None
-            self.update_state(SystemState.READY)
-            # reopen camera for future scans
-            self.camera = CameraScanner()
-        else:
-            self._show_message('Invalid pickup code', '')
-            time.sleep(2)
-            self.update_state(SystemState.CODE_GENERATED)
-
-    def run(self):
-        self.update_state(SystemState.READY)
-        # main loop - keep alive
-        try:
-            while not self._stop:
-                time.sleep(0.5)
-        except KeyboardInterrupt:
-            log.info('Interrupted')
-        finally:
-            self.cleanup()
-
-    def stop(self):
-        self._stop = True
-
-    def cleanup(self):
-        log.info('Cleaning up')
-        try:
-            self.camera.release()
-        except Exception:
-            pass
-        # if using RPi.GPIO, call cleanup
-        try:
-            import RPi.GPIO as GPIO
-            GPIO.cleanup()
-        except Exception:
-            pass
+            cv2.imshow("Smart Courier Box", frame)
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord('q') or key == 27:  # ESC
+                return None
 
 
 def main():
-    app = SmartCourierBoxApp()
+    print("Smart Courier Box - Raspberry Pi (OpenCV + Solenoid)")
+    print("Press Enter to start delivery (scan recipient email QR)...")
+    try:
+        input()
+    except KeyboardInterrupt:
+        return
 
-    def _signal_handler(sig, frame):
-        log.info('Signal %s received, exiting', sig)
-        app.stop()
+    # Init hardware
+    solenoid = None
+    camera = None
+    try:
+        pin = int(os.getenv("SOLENOID_PIN", "18"))
+        active_low = os.getenv("ACTIVE_LOW", "1").lower() in ("1", "true", "yes", "on")
+        solenoid = Solenoid(pin=pin, active_low=active_low)
+        cam_device = int(os.getenv("CAM_DEVICE", "0"))
+        cam_width = int(os.getenv("CAM_WIDTH", "640"))
+        cam_height = int(os.getenv("CAM_HEIGHT", "480"))
+        camera = Camera(device=cam_device, width=cam_width, height=cam_height)
 
-    signal.signal(signal.SIGINT, _signal_handler)
-    signal.signal(signal.SIGTERM, _signal_handler)
-    app.run()
+        state = SystemState.SCANNING_EMAIL
+        print("State:", state, "(box UNLOCKED)")
+        solenoid.unlock()
+
+        # Scan for recipient email (base64 encoded)
+        scanned_email_raw = scan_loop(
+            camera,
+            status_text="Scan recipient EMAIL QR (base64)",
+            predicate=lambda s: extract_email_b64(s) is not None,
+        )
+        if not scanned_email_raw:
+            print("Canceled. Returning to READY.")
+            return
+        email_b64 = extract_email_b64(scanned_email_raw)
+        if not email_b64:
+            print("Could not extract email from scanned QR. Returning to READY.")
+            return
+        print("Email QR detected and validated.")
+
+        # Generate pickup code and QR URL
+        state = SystemState.CODE_GENERATED
+        pickup_code = generate_pickup_code()
+        # keep as base64
+        code_b64 = btoa(pickup_code)
+        area_b64 = btoa(AREA_ID)
+        ser_b64 = btoa(str(SER_ID))
+        pickup_url = f"https://smart-courier-box.vercel.app/p?e={email_b64}&c={code_b64}&a={area_b64}&s={ser_b64}"
+        print("State:", state)
+        print("Pickup code generated:", pickup_code)
+        print("Pickup URL:", pickup_url)
+
+        # LOCK the box now that parcel is inside
+        solenoid.lock()
+        print("Box LOCKED. Showing pickup QR to recipient.")
+
+        # Close any previous preview windows so only the QR is visible
+        if os.environ.get("HEADLESS", "0") != "1":
+            try:
+                cv2.destroyAllWindows()
+            except Exception:
+                pass
+
+        show_qr_window(pickup_url)
+        print("Press Enter to start verifying pickup code (or keep QR visible and wait)...")
+        try:
+            input()
+        except KeyboardInterrupt:
+            return
+        if os.environ.get("HEADLESS", "0") != "1":
+            try:
+                cv2.destroyWindow("Pickup QR")
+            except Exception:
+                pass
+
+        # Scan for pickup code (base64 of 4-digit code). Accept MASTER_CODE too.
+        state = SystemState.SCANNING_PICKUP_CODE
+        print("State:", state)
+
+        def pickup_predicate(s: str) -> bool:
+            decoded = extract_pickup_code(s)
+            ok = decoded is not None and (decoded == pickup_code or decoded == MASTER_CODE)
+            if not ok and decoded is not None:
+                print("Invalid pickup code scanned. Try again.")
+            return ok
+
+        scanned_pickup_raw = scan_loop(
+            camera,
+            status_text="Scan PICKUP QR (base64 of 4-digit code)",
+            predicate=pickup_predicate,
+        )
+        if not scanned_pickup_raw:
+            print("Canceled. Returning to READY.")
+            return
+
+        # OPENED
+        state = SystemState.OPENED
+        print("State:", state, "- Code verified! UNLOCKING box...")
+        solenoid.unlock()
+        time.sleep(3)
+        print("Resetting system to READY and re-LOCKING.")
+        solenoid.lock()
+        time.sleep(0.5)
+
+    except KeyboardInterrupt:
+        print("\nInterrupted.")
+    finally:
+        if camera is not None:
+            camera.stop()
+        if os.environ.get("HEADLESS", "0") != "1":
+            cv2.destroyAllWindows()
+        if solenoid is not None and GPIO is not None:
+            solenoid.cleanup()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

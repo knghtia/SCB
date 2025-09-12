@@ -54,7 +54,7 @@ class SystemState:
 
 MASTER_CODE = "8080"
 AREA_ID = "0000"
-SER_ID = 1
+SER_ID = 2
 
 
 def btoa(s: str) -> str:
@@ -251,6 +251,27 @@ def show_text_overlay(frame: np.ndarray, text: str) -> np.ndarray:
     return out
 
 
+def pulse_solenoid_ready(solenoid: Solenoid, times: int = 2, on_ms: int = 150, off_ms: int = 150) -> None:
+    """Actuate the solenoid in quick pulses to signal readiness.
+    Final state will be UNLOCKED (disengaged).
+    """
+    if GPIO is None or solenoid is None:
+        return
+    try:
+        # Ensure starting state is unlocked
+        solenoid.unlock()
+        for _ in range(max(1, times)):
+            solenoid.lock()
+            time.sleep(max(0, on_ms) / 1000.0)
+            solenoid.unlock()
+            time.sleep(max(0, off_ms) / 1000.0)
+        # End unlocked
+        solenoid.unlock()
+    except Exception:
+        # Non-fatal: continue even if pulsing fails
+        pass
+
+
 def show_qr_window(url: str, window_name: str = "Pickup QR"):
     """Generate a QR from URL, save it, and display it in its own window.
     Always saves a PNG so you can verify the content on disk.
@@ -335,19 +356,29 @@ def scan_loop(camera: Camera, status_text: str, predicate):
 
 def main():
     print("Smart Courier Box - Raspberry Pi (OpenCV + Solenoid)")
+    # Default to headless mode unless explicitly disabled via HEADLESS=0
+    if os.environ.get("HEADLESS") is None:
+        os.environ["HEADLESS"] = "1"
     print("Press Enter to start delivery (scan recipient email QR)...")
-    try:
-        input()
-    except KeyboardInterrupt:
-        return
+    headless = os.environ.get("HEADLESS", "0").lower() in ("1", "true", "yes", "on")
+    if not headless:
+        try:
+            input()
+        except KeyboardInterrupt:
+            return
+    else:
+        # Small pause so logs are readable before proceeding automatically
+        time.sleep(0.2)
 
     # Init hardware
     solenoid = None
     camera = None
     try:
         pin = int(os.getenv("SOLENOID_PIN", "18"))
-        active_low = os.getenv("ACTIVE_LOW", "1").lower() in ("1", "true", "yes", "on")
+        # Default reversed actuation: ACTIVE_LOW=0 unless explicitly set
+        active_low = os.getenv("ACTIVE_LOW", "0").lower() in ("1", "true", "yes", "on")
         solenoid = Solenoid(pin=pin, active_low=active_low)
+        print(f"Solenoid configured: pin={pin}, active_low={active_low}")
         cam_device = int(os.getenv("CAM_DEVICE", "0"))
         cam_width = int(os.getenv("CAM_WIDTH", "640"))
         cam_height = int(os.getenv("CAM_HEIGHT", "480"))
@@ -356,6 +387,8 @@ def main():
         state = SystemState.SCANNING_EMAIL
         print("State:", state, "(box UNLOCKED)")
         solenoid.unlock()
+        # Signal readiness by actuating the solenoid twice
+        pulse_solenoid_ready(solenoid, times=2, on_ms=150, off_ms=150)
 
         # Scan for recipient email (base64 encoded)
         scanned_email_raw = scan_loop(
@@ -397,10 +430,11 @@ def main():
 
         show_qr_window(pickup_url)
         print("Press Enter to start verifying pickup code (or keep QR visible and wait)...")
-        try:
-            input()
-        except KeyboardInterrupt:
-            return
+        if not headless:
+            try:
+                input()
+            except KeyboardInterrupt:
+                return
         if os.environ.get("HEADLESS", "0") != "1":
             try:
                 cv2.destroyWindow("Pickup QR")

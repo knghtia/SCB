@@ -806,7 +806,9 @@ app.get('/api/admin/users', authenticateFirebase, requireRole('admin'), async (r
                 id: doc.id,
                 displayName: d.displayName || d.name || '',
                 email: d.email || d.userEmail || '',
-                role: d.role || 'user'
+                role: d.role || 'user',
+                createdAt: d.createdAt || null,
+                updatedAt: d.updatedAt || null
             });
         });
         res.json({ users });

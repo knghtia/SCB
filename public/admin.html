@@ -118,16 +118,23 @@
       <button id="backToMainBtn">&larr; Back</button>
       <h2 style="margin:0;">User Management</h2>
       <input id="userSearchInput" type="text" placeholder="Search name or email..." style="flex:1;min-width:220px;padding:6px 8px;" />
+      <select id="userRoleFilter" style="padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px;">
+        <option value="">All Roles</option>
+        <option value="admin">Admins</option>
+        <option value="user">Users</option>
+      </select>
+      <button id="usersRefreshBtn" style="padding:6px 10px; font-size:13px;">↻ Refresh</button>
       <span id="usersLoadStatus" style="font-size:12px;opacity:.7;"></span>
     </div>
     <div style="overflow-x:auto; margin-top:12px;">
-      <table id="usersTable" style="border-collapse:collapse;min-width:760px;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);">
+      <table id="usersTable" style="border-collapse:collapse;min-width:880px;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);">
         <thead>
           <tr>
             <th data-sort="id" class="sortable">ID</th>
             <th data-sort="displayName" class="sortable">Name</th>
             <th data-sort="email" class="sortable">Email</th>
             <th data-sort="role" class="sortable">Role</th>
+            <th data-sort="createdAt" class="sortable">Created</th>
           </tr>
         </thead>
         <tbody id="usersTbody"><tr><td colspan="4" style="padding:10px;">No data</td></tr></tbody>
@@ -1095,6 +1102,8 @@
         const searchInput = document.getElementById('userSearchInput');
         const tbody = document.getElementById('usersTbody');
         const statusEl = document.getElementById('usersLoadStatus');
+        const roleFilter = document.getElementById('userRoleFilter');
+        const usersRefreshBtn = document.getElementById('usersRefreshBtn');
         let cache = [];
         let sort = { field: 'email', dir: 'asc' };
         // Identify main content (everything except usersView) for hiding
@@ -1102,16 +1111,29 @@
         const mainSelectors = ['h2','div[style]','table#boxesTable'];
 
         function showUsers(){
-          // hide all siblings except usersView and manage button
+          if (usersView.dataset.active === 'true') return; // guard against re-entry
+          // hide all siblings except usersView (manage button will be hidden separately)
           document.querySelectorAll('.page-content > *:not(#usersView):not(#manageUsersBtn)').forEach(el=>{
-            if (!el.matches('#usersView')) el.dataset._prevDisplay = el.style.display; el.style.display='none';
+            if (el.dataset._prevDisplay === undefined) {
+              el.dataset._prevDisplay = el.style.display;
+            }
+            el.style.display='none';
           });
+          // hide manage button itself to prevent double-click bug
+          if (manageBtn) {
+            if (manageBtn.dataset._prevDisplay === undefined) manageBtn.dataset._prevDisplay = manageBtn.style.display;
+            manageBtn.style.display='none';
+          }
           usersView.style.display='';
+          usersView.dataset.active = 'true';
         }
         function hideUsers(){
           usersView.style.display='none';
-          document.querySelectorAll('.page-content > *:not(#usersView)').forEach(el=>{
-            if (el.dataset._prevDisplay !== undefined) {
+          delete usersView.dataset.active;
+          // restore siblings (including manage button)
+          document.querySelectorAll('.page-content > *').forEach(el=>{
+            if (el.id === 'usersView') return;
+            if (el.dataset && el.dataset._prevDisplay !== undefined) {
               el.style.display = el.dataset._prevDisplay;
               delete el.dataset._prevDisplay;
             } else {
@@ -1119,42 +1141,70 @@
             }
           });
         }
-        async function loadUsers(){
+        async function loadUsers(force){
           statusEl.textContent='Loading...';
           try {
-            const res = await SCBAuth.fetch('/api/admin/users');
+            const res = await SCBAuth.fetch('/api/admin/users'+(force?'?t=' + Date.now():''));
             if (!res.ok) throw new Error('Fetch failed');
             const data = await res.json();
-            cache = data.users || [];
-            statusEl.textContent = `Loaded ${cache.length}`;
+            cache = (data.users || []).map(u=> ({
+              ...u,
+              // normalize timestamp for display sorting; we keep raw for final format
+              _createdMs: tsToMs(u.createdAt),
+              _updatedMs: tsToMs(u.updatedAt)
+            }));
+            const now = new Date();
+            statusEl.textContent = `Loaded ${cache.length} @ ${now.toLocaleTimeString()}`;
             render();
           } catch(e){ statusEl.textContent='Load failed'; console.warn(e); }
         }
+        function tsToMs(ts){
+          if (!ts) return null;
+          try {
+            if (typeof ts === 'object') {
+              if (ts.seconds) return ts.seconds * 1000;
+              if (ts._seconds) return ts._seconds * 1000;
+            }
+            if (typeof ts === 'number') return ts > 1e12 ? ts : ts*1000;
+            if (typeof ts === 'string') { const n = Number(ts); if (!isNaN(n)) return n > 1e12 ? n : n*1000; const d=Date.parse(ts); if(!isNaN(d)) return d; }
+          } catch(_){}
+          return null;
+        }
         function filtered(){
           const q = (searchInput.value||'').toLowerCase();
-          if (!q) return cache.slice();
-          return cache.filter(u => (u.displayName||'').toLowerCase().includes(q) || (u.email||'').toLowerCase().includes(q));
+          const roleVal = roleFilter ? roleFilter.value : '';
+          return cache.filter(u => {
+            if (roleVal && u.role !== roleVal) return false;
+            if (!q) return true;
+            return (u.displayName||'').toLowerCase().includes(q) || (u.email||'').toLowerCase().includes(q) || (u.id||'').toLowerCase().includes(q);
+          });
         }
         function sortList(list){
           const { field, dir } = sort;
           list.sort((a,b)=>{
-            const av = (a[field]||'').toLowerCase();
-            const bv = (b[field]||'').toLowerCase();
+            let av, bv;
+            if (field === 'createdAt') { av = a._createdMs || 0; bv = b._createdMs || 0; }
+            else { av = (a[field]||'').toString().toLowerCase(); bv = (b[field]||'').toString().toLowerCase(); }
             if (av < bv) return dir==='asc'? -1:1;
             if (av > bv) return dir==='asc'? 1:-1;
-            return 0;
+            // tie-break by email
+            const a2 = (a.email||'').toLowerCase();
+            const b2 = (b.email||'').toLowerCase();
+            if (a2 < b2) return -1; if (a2 > b2) return 1; return 0;
           });
           return list;
         }
         function esc(s){return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));}
+        function fmtDate(ms){ if(!ms) return ''; try { return new Date(ms).toLocaleDateString(); } catch(_) { return ''; } }
         function render(){
           const list = sortList(filtered());
-          if (!list.length){ tbody.innerHTML='<tr><td colspan="4" style="padding:10px;">No users</td></tr>'; return; }
+          if (!list.length){ tbody.innerHTML='<tr><td colspan="5" style="padding:10px;">No users</td></tr>'; return; }
           tbody.innerHTML = list.map(u=>`<tr>
-            <td>${esc(u.id)}</td>
+            <td title="${esc(u.email)}">${esc(u.id)}</td>
             <td>${esc(u.displayName)}</td>
             <td>${esc(u.email)}</td>
             <td><select data-uid="${u.id}" data-current="${u.role}"><option value="user"${u.role==='user'?' selected':''}>user</option><option value="admin"${u.role==='admin'?' selected':''}>admin</option></select></td>
+            <td>${fmtDate(u._createdMs)}</td>
           </tr>`).join('');
           tbody.querySelectorAll('select').forEach(sel=> sel.addEventListener('change', onRoleChange));
         }
@@ -1170,9 +1220,11 @@
           finally { sel.disabled=false; }
         }
         // Events
-        if (manageBtn) manageBtn.addEventListener('click', ()=>{ showUsers(); loadUsers(); });
+  if (manageBtn) manageBtn.addEventListener('click', ()=>{ showUsers(); loadUsers(true); });
         if (backBtn) backBtn.addEventListener('click', hideUsers);
         if (searchInput) searchInput.addEventListener('input', render);
+        if (roleFilter) roleFilter.addEventListener('change', render);
+  if (usersRefreshBtn) usersRefreshBtn.addEventListener('click', ()=> loadUsers(true));
         document.addEventListener('DOMContentLoaded', ()=>{
           document.querySelectorAll('#usersTable thead th.sortable').forEach(th=>{
             th.addEventListener('click', ()=>{ const f=th.getAttribute('data-sort'); if (sort.field===f) sort.dir=sort.dir==='asc'?'desc':'asc'; else { sort.field=f; sort.dir='asc'; } render(); });

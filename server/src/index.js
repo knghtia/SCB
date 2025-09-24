@@ -176,34 +176,6 @@ app.delete('/api/boxes/:id', authenticateFirebase, requireRole('admin'), async (
     }
 });
 
-// Update user profile by email (find UID first)
-app.post('/api/profile/:email', authenticateFirebase, async (req, res) => {
-    try {
-        const param = req.params.email;
-        const usersRef = db.collection('users');
-        let uid = null;
-        const snap = await usersRef.where('email', '==', param).get();
-        if (!snap.empty) {
-            uid = snap.docs[0].id;
-        } else {
-            // fallback: treat as uid
-            const asUid = await usersRef.doc(param).get();
-            if (asUid.exists) uid = asUid.id;
-        }
-        if (!uid) return res.status(404).json({ error: 'User not found' });
-        // Authorization: only self or admin
-        if (req.user && req.user.claims && req.user.claims.role !== 'admin' && req.user.uid !== uid) {
-            return res.status(403).json({ error: 'Forbidden' });
-        }
-        await db.collection('users').doc(uid).set({
-            ...req.body,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-        res.json({ success: true });
-    } catch (e) {
-        res.status(500).json({ error: e.message });
-    }
-});
 
 // Get user history by email (find UID first, use 'parcels' collection)
 app.get('/api/history/:email', authenticateFirebase, async (req, res) => {
@@ -286,17 +258,28 @@ app.post('/api/history/:email', authenticateFirebase, async (req, res) => {
     }
 });
 
-// Update user profile by uid
+// Upsert user profile by uid (Option A consolidation)
+// Returns 201 with { created: true } if a new document was created, else 200.
 app.post('/api/profile/:uid', authenticateFirebase, async (req, res) => {
     try {
-        if (req.user && req.user.claims && req.user.claims.role !== 'admin' && req.user.uid !== req.params.uid) {
+        const uid = req.params.uid;
+        if (req.user && req.user.claims && req.user.claims.role !== 'admin' && req.user.uid !== uid) {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        await db.collection('users').doc(req.params.uid).set({
+        const docRef = db.collection('users').doc(uid);
+        const existing = await docRef.get();
+        const isNew = !existing.exists;
+        const now = admin.firestore.FieldValue.serverTimestamp();
+        await docRef.set({
             ...req.body,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp()
+            ...(isNew ? { createdAt: now } : {}),
+            updatedAt: now,
+            uid: uid
         }, { merge: true });
-        res.json({ success: true });
+        if (isNew) {
+            console.log(`Created profile document for user ${uid}`);
+        }
+        res.status(isNew ? 201 : 200).json({ success: true, created: isNew });
     } catch (e) {
         res.status(500).json({ error: e.message });
     }

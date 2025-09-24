@@ -802,11 +802,20 @@ app.get('/api/admin/users', authenticateFirebase, requireRole('admin'), async (r
         const users = [];
         snap.forEach(doc => {
             const d = doc.data() || {};
+            let addressVal = '';
+            if (typeof d.address === 'string') addressVal = d.address;
+            else if (d.address && typeof d.address === 'object') {
+                // Attempt to flatten common patterns
+                const parts = [d.address.streetNumber, d.address.streetName, d.address.suburb, d.address.city].filter(Boolean);
+                addressVal = parts.join(' ').trim();
+            }
             users.push({
                 id: doc.id,
                 displayName: d.displayName || d.name || '',
                 email: d.email || d.userEmail || '',
                 role: d.role || 'user',
+                phone: d.phone || d.mobile || '',
+                address: addressVal,
                 createdAt: d.createdAt || null,
                 updatedAt: d.updatedAt || null
             });

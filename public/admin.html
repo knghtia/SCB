@@ -127,17 +127,18 @@
       <span id="usersLoadStatus" style="font-size:12px;opacity:.7;"></span>
     </div>
     <div style="overflow-x:auto; margin-top:12px;">
-      <table id="usersTable" style="border-collapse:collapse;min-width:880px;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);">
+      <table id="usersTable" style="border-collapse:collapse;min-width:1080px;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);">
         <thead>
           <tr>
-            <th data-sort="id" class="sortable">ID</th>
             <th data-sort="displayName" class="sortable">Name</th>
             <th data-sort="email" class="sortable">Email</th>
             <th data-sort="role" class="sortable">Role</th>
+            <th data-sort="phone" class="sortable">Phone</th>
+            <th data-sort="address" class="sortable">Address</th>
             <th data-sort="createdAt" class="sortable">Created</th>
           </tr>
         </thead>
-        <tbody id="usersTbody"><tr><td colspan="4" style="padding:10px;">No data</td></tr></tbody>
+        <tbody id="usersTbody"><tr><td colspan="6" style="padding:10px;">No data</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -1105,7 +1106,7 @@
         const roleFilter = document.getElementById('userRoleFilter');
         const usersRefreshBtn = document.getElementById('usersRefreshBtn');
         let cache = [];
-        let sort = { field: 'email', dir: 'asc' };
+  let sort = { field: 'email', dir: 'asc' };
         // Identify main content (everything except usersView) for hiding
         // We'll wrap SCB Database header + rest implicitly by hiding siblings when needed
         const mainSelectors = ['h2','div[style]','table#boxesTable'];
@@ -1176,7 +1177,7 @@
           return cache.filter(u => {
             if (roleVal && u.role !== roleVal) return false;
             if (!q) return true;
-            return (u.displayName||'').toLowerCase().includes(q) || (u.email||'').toLowerCase().includes(q) || (u.id||'').toLowerCase().includes(q);
+            return (u.displayName||'').toLowerCase().includes(q) || (u.email||'').toLowerCase().includes(q) || (u.phone||'').toLowerCase().includes(q) || (u.address||'').toLowerCase().includes(q);
           });
         }
         function sortList(list){
@@ -1198,12 +1199,13 @@
         function fmtDate(ms){ if(!ms) return ''; try { return new Date(ms).toLocaleDateString(); } catch(_) { return ''; } }
         function render(){
           const list = sortList(filtered());
-          if (!list.length){ tbody.innerHTML='<tr><td colspan="5" style="padding:10px;">No users</td></tr>'; return; }
+          if (!list.length){ tbody.innerHTML='<tr><td colspan="6" style="padding:10px;">No users</td></tr>'; return; }
           tbody.innerHTML = list.map(u=>`<tr>
-            <td title="${esc(u.email)}">${esc(u.id)}</td>
             <td>${esc(u.displayName)}</td>
             <td>${esc(u.email)}</td>
             <td><select data-uid="${u.id}" data-current="${u.role}"><option value="user"${u.role==='user'?' selected':''}>user</option><option value="admin"${u.role==='admin'?' selected':''}>admin</option></select></td>
+            <td>${esc(u.phone)}</td>
+            <td>${esc(u.address)}</td>
             <td>${fmtDate(u._createdMs)}</td>
           </tr>`).join('');
           tbody.querySelectorAll('select').forEach(sel=> sel.addEventListener('change', onRoleChange));

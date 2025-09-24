@@ -811,6 +811,57 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
     }
 });
 
+// ================== USER MANAGEMENT (Admin) ==================
+// List users (minimal fields). Scale note: fine <= ~300 users (current requirement)
+app.get('/api/admin/users', authenticateFirebase, requireRole('admin'), async (req, res) => {
+    try {
+        const snap = await db.collection('users').get();
+        const users = [];
+        snap.forEach(doc => {
+            const d = doc.data() || {};
+            users.push({
+                id: doc.id,
+                displayName: d.displayName || d.name || '',
+                email: d.email || d.userEmail || '',
+                role: d.role || 'user'
+            });
+        });
+        res.json({ users });
+    } catch (e) {
+        console.error('list users error', e);
+        res.status(500).json({ error: 'list_users_failed' });
+    }
+});
+
+// Update user role (admin <-> user) with safeguard preventing demotion of last admin
+app.patch('/api/admin/users/:uid/role', authenticateFirebase, requireRole('admin'), async (req, res) => {
+    const { uid } = req.params;
+    const { role } = req.body || {};
+    if (!['admin', 'user'].includes(role)) {
+        return res.status(400).json({ error: 'invalid_role' });
+    }
+    try {
+        await db.runTransaction(async tx => {
+            const ref = db.collection('users').doc(uid);
+            const snap = await tx.get(ref);
+            if (!snap.exists) throw new Error('not_found');
+            const currentRole = (snap.data() && snap.data().role) || 'user';
+            if (currentRole === 'admin' && role === 'user') {
+                const adminsSnap = await tx.get(db.collection('users').where('role', '==', 'admin'));
+                if (adminsSnap.size <= 1) throw new Error('last_admin');
+            }
+            tx.set(ref, { role }, { merge: true });
+        });
+        res.json({ ok: true, uid, role });
+    } catch (e) {
+        if (e.message === 'not_found') return res.status(404).json({ error: 'user_not_found' });
+        if (e.message === 'last_admin') return res.status(409).json({ error: 'last_admin_block' });
+        console.error('update role error', e);
+        res.status(500).json({ error: 'update_role_failed' });
+    }
+});
+// =============================================================
+
 // Signup endpoint - create Firebase Auth user via Admin SDK and a Firestore `users` document
 app.post("/signup", async (req, res) => {
     const { email, password } = req.body;

@@ -113,8 +113,11 @@ def extract_email_b64(s: str) -> Optional[str]:
 def extract_pickup_code(s: str) -> Optional[str]:
     # Accept: raw base64 of code, raw 4-digit code, or URL c=<b64>
     # 1) raw base64
+    if s is None:
+        return None
+    s = s.strip()
     try:
-        decoded = atob(s)
+        decoded = atob(s).strip()
         if re.fullmatch(r"\d{4}", decoded) or decoded == MASTER_CODE:
             return decoded
     except Exception:
@@ -126,7 +129,7 @@ def extract_pickup_code(s: str) -> Optional[str]:
     c = _extract_query_param(s, "c")
     if c:
         try:
-            decoded = atob(c)
+            decoded = atob(c).strip()
             if re.fullmatch(r"\d{4}", decoded) or decoded == MASTER_CODE:
                 return decoded
         except Exception:
@@ -134,10 +137,83 @@ def extract_pickup_code(s: str) -> Optional[str]:
     return None
 
 
+# --- Persistence helpers for a single 'code' file stored next to this script ---
+def _persisted_code_path() -> str:
+    return os.path.join(os.path.dirname(__file__), "code")
+
+
+def read_persisted_code() -> Optional[str]:
+    """Return the 4-digit code from the local `code` file if present and valid."""
+    p = _persisted_code_path()
+    try:
+        if os.path.isfile(p):
+            with open(p, "r", encoding="utf-8") as fh:
+                s = fh.read().strip()
+                if re.fullmatch(r"\d{4}", s):
+                    return s
+    except Exception:
+        pass
+    return None
+
+
+def write_persisted_code(code: str) -> None:
+    """Atomically write the 4-digit code to the local `code` file (overwrite).
+
+    Returns True on success, False on failure.
+    """
+    p = _persisted_code_path()
+    tmp = p + ".tmp"
+    # Try a few times to avoid transient FS issues
+    for attempt in range(3):
+        try:
+            # Write to a temp file in the same directory then atomically replace
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(code)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except Exception:
+                    # fsync may not be available on all platforms/filesystems
+                    pass
+            try:
+                os.replace(tmp, p)
+            except Exception:
+                # fallback to rename if replace fails on some platforms
+                os.rename(tmp, p)
+            return True
+        except Exception as e:
+            print(f"[ERROR] write_persisted_code attempt {attempt+1} failed: {e}")
+            try:
+                time.sleep(0.05)
+            except Exception:
+                pass
+    # Cleanup temp file if present
+    try:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    except Exception:
+        pass
+    return False
+
+
+def clear_persisted_code() -> None:
+    """Remove the local `code` file if it exists."""
+    p = _persisted_code_path()
+    try:
+        if os.path.exists(p):
+            os.remove(p)
+    except Exception:
+        pass
+
+
 @dataclass
 class Solenoid:
     pin: int = 18
     active_low: bool = True
+    # If provided, set this initial state during setup to avoid toggling
+    # the hardware twice on startup. True -> locked, False -> unlocked,
+    # None -> default to unlocked.
+    initial_locked: Optional[bool] = None
 
     def __post_init__(self):
         if GPIO is None:
@@ -145,24 +221,57 @@ class Solenoid:
         GPIO.setwarnings(False)
         GPIO.setmode(GPIO.BCM)
         GPIO.setup(self.pin, GPIO.OUT)
-        # Default to unlocked (disengaged)
-        self.unlock()
+        # Track logical state to avoid redundant GPIO writes which can
+        # cause short mechanical pulses if lock/unlock are called repeatedly.
+        # None => unknown, True => locked, False => unlocked
+        self._is_locked = None
+        # Set initial hardware state once according to initial_locked so we
+        # don't perform an unlock then a lock (which would pulse the relay).
+        try:
+            if self.initial_locked is True:
+                # Engage (locked)
+                value = GPIO.LOW if self.active_low else GPIO.HIGH
+                GPIO.output(self.pin, value)
+                self._is_locked = True
+            elif self.initial_locked is False:
+                # Disengage (unlocked)
+                value = GPIO.HIGH if self.active_low else GPIO.LOW
+                GPIO.output(self.pin, value)
+                self._is_locked = False
+            else:
+                # Default to unlocked (disengaged)
+                value = GPIO.HIGH if self.active_low else GPIO.LOW
+                GPIO.output(self.pin, value)
+                self._is_locked = False
+        except Exception:
+            # If a single write fails, leave _is_locked as None so subsequent
+            # lock()/unlock() will attempt to set the correct state.
+            self._is_locked = None
 
     def lock(self):
-        # Engage relay/solenoid to lock
+        # Engage relay/solenoid to lock (idempotent)
+        if self._is_locked is True:
+            return
         value = GPIO.LOW if self.active_low else GPIO.HIGH
         GPIO.output(self.pin, value)
+        self._is_locked = True
 
     def unlock(self):
-        # Disengage relay/solenoid to unlock
+        # Disengage relay/solenoid to unlock (idempotent)
+        if self._is_locked is False:
+            return
         value = GPIO.HIGH if self.active_low else GPIO.LOW
         GPIO.output(self.pin, value)
+        self._is_locked = False
 
     def cleanup(self):
         try:
             self.unlock()
         finally:
-            GPIO.cleanup(self.pin)
+            try:
+                GPIO.cleanup(self.pin)
+            finally:
+                self._is_locked = None
 
 
 class Camera:
@@ -304,22 +413,32 @@ def wait_for_button_press(pin: int = BUTTON_PIN, timeout: float = None) -> bool:
         return True
     deadline = time.time() + timeout if timeout and timeout > 0 else float('inf')
     last_press_time = 0.0
+    try:
+        init_level = GPIO.input(pin)
+    except Exception:
+        return True
     while time.time() < deadline:
-        level = GPIO.input(pin)
-        now = time.monotonic() * 1000.0
-        if level == 0 and (now - last_press_time) > POST_PRESS_IGNORE_MS:
-            # confirm stable low
-            end_time = now + REQUIRED_STABLE_MS
+        try:
+            level = GPIO.input(pin)
+        except Exception:
+            return True
+        now_ms = time.monotonic() * 1000.0
+        # Detect either edge (press or release) relative to initial level
+        if level != init_level and (now_ms - last_press_time) > POST_PRESS_IGNORE_MS:
+            # confirm stability for REQUIRED_STABLE_MS
+            stable_until = time.monotonic() * 1000.0 + REQUIRED_STABLE_MS
             stable = True
-            while (time.monotonic() * 1000.0) < end_time:
-                if GPIO.input(pin) == 1:
+            while time.monotonic() * 1000.0 < stable_until:
+                try:
+                    if GPIO.input(pin) == init_level:
+                        stable = False
+                        break
+                except Exception:
                     stable = False
                     break
                 time.sleep(SAMPLE_INTERVAL_MS / 1000.0)
-            if stable and GPIO.input(pin) == 0:
-                # wait for release
-                while GPIO.input(pin) == 0:
-                    time.sleep(0.01)
+            if stable:
+                # record last press time to avoid immediate retrigger
                 last_press_time = time.monotonic() * 1000.0
                 return True
         time.sleep(0.005)
@@ -476,7 +595,7 @@ def show_qr_window(url: str, window_name: str = "Pickup QR"):
     cv2.waitKey(1)
 
 
-def scan_loop(camera: Camera, status_text: str, predicate):
+def scan_loop(camera: Camera, status_text: str, predicate, oled=None, invalid_display_ms: float = 1.5):
     """
     Display camera, overlay status_text, and return decoded string when predicate(decoded) is True.
     Press 'q' to cancel (returns None).
@@ -497,8 +616,24 @@ def scan_loop(camera: Camera, status_text: str, predicate):
         frame_idx += 1
         if decoded and decoded != last_decoded:
             last_decoded = decoded
-            if predicate(decoded):
+            try:
+                ok = predicate(decoded)
+            except Exception:
+                ok = False
+            if ok:
                 return decoded
+            else:
+                # Decoded a QR but predicate rejected it; notify on OLED
+                print("Invalid QR detected while scanning.")
+                if oled is not None:
+                    try:
+                        oled_show_text(oled, ["Invalid QR code", ""]) 
+                        time.sleep(max(0.0, float(invalid_display_ms)))
+                        # After showing invalid, restore the scanning overlay if not headless
+                        if os.environ.get("HEADLESS", "0") != "1":
+                            oled_show_text(oled, [status_text, ""]) 
+                    except Exception:
+                        pass
         if os.environ.get("HEADLESS", "0") == "1":
             time.sleep(0.03)
         else:
@@ -516,7 +651,7 @@ def main():
     # Try to initialize OLED and button
     oled = init_oled(i2c_addr=int(os.getenv("OLED_I2C_ADDR", "0x3C"), 0))
     if oled:
-        oled_show_text(oled, ["Press Button to Begin", ""])    
+        oled_show_text(oled, ["Press Button to Scan", ""])    
 
     # Prepare button input
     if GPIO is not None:
@@ -541,7 +676,14 @@ def main():
         pin = int(os.getenv("SOLENOID_PIN", "18"))
         # Default reversed actuation: ACTIVE_LOW=0 unless explicitly set
         active_low = os.getenv("ACTIVE_LOW", "0").lower() in ("1", "true", "yes", "on")
-        solenoid = Solenoid(pin=pin, active_low=active_low)
+        # If there's a persisted code file, start the solenoid in locked
+        # state to avoid toggling (which causes a pulse). Otherwise start
+        # unlocked.
+        try:
+            persisted_on_start = read_persisted_code() is not None
+        except Exception:
+            persisted_on_start = False
+        solenoid = Solenoid(pin=pin, active_low=active_low, initial_locked=persisted_on_start)
         print(f"Solenoid configured: pin={pin}, active_low={active_low}")
         cam_device = int(os.getenv("CAM_DEVICE", "0"))
         cam_width = int(os.getenv("CAM_WIDTH", "640"))
@@ -549,14 +691,68 @@ def main():
         camera = Camera(device=cam_device, width=cam_width, height=cam_height)
 
         while True:
-            # SCANNING_EMAIL: box is unlocked and ready to accept a parcel
+            # Check for a persisted code file in the app directory. If present
+            # we begin in the locked state and wait for that code to be scanned.
+            persisted = read_persisted_code()
+            if persisted:
+                # Locked: wait for the pickup code to be presented
+                state = SystemState.SCANNING_PICKUP_CODE
+                print("State:", state, "(box LOCKED - waiting for pickup code)")
+                solenoid.lock()
+                if oled:
+                    # Show the requested locked startup message, then start scanning
+                    oled_show_text(oled, ["Press Button to Scan", "Waiting", "", "Locked"])
+                    try:
+                        time.sleep(0.2)
+                    except Exception:
+                        pass
+                    oled_show_text(oled, ["Scanning...", "Hold QR to camera"]) 
+
+                def pickup_predicate_locked(s: str) -> bool:
+                    decoded = extract_pickup_code(s)
+                    if decoded is not None:
+                        decoded = decoded.strip()
+                    p = persisted.strip() if persisted is not None else None
+                    ok = decoded is not None and (decoded == p or decoded == MASTER_CODE)
+                    if not ok and decoded is not None:
+                        print("Invalid pickup code scanned. Try again.")
+                    return ok
+
+                scanned_pickup_raw = scan_loop(
+                    camera,
+                    status_text="Scan PICKUP QR (base64 of 4-digit code)",
+                    predicate=pickup_predicate_locked,
+                    oled=oled,
+                )
+
+                if not scanned_pickup_raw:
+                    print("Canceled during pickup code scan. Returning to READY.")
+                    oled_clear(oled)
+                    continue
+
+                # Verified: unlock and clear persisted code
+                state = SystemState.OPENED
+                print("State:", state, "- Code verified! UNLOCKING box...")
+                solenoid.unlock()
+                try:
+                    clear_persisted_code()
+                except Exception:
+                    pass
+                if oled:
+                    oled_show_text(oled, ["Unlocked", ""]) 
+                time.sleep(3)
+                print("Resetting system to READY (box remains UNLOCKED until next cycle).")
+                oled_clear(oled)
+                continue
+
+            # No persisted code: normal delivery start (box UNLOCKED)
             state = SystemState.SCANNING_EMAIL
             print("State:", state, "(box UNLOCKED)")
             solenoid.unlock()
 
             # Show message on OLED and wait for button to start scanning
             if oled:
-                oled_show_text(oled, ["Press Button to Begin", "Waiting..."])
+                oled_show_text(oled, ["Press Button to Scan", "Waiting...", "", "Unlocked"])
             print("Waiting for button press to begin scanning...")
             pressed = wait_for_button_press(BUTTON_PIN, timeout=None)
             if not pressed:
@@ -570,6 +766,7 @@ def main():
                 camera,
                 status_text="Scan recipient EMAIL QR (base64)",
                 predicate=lambda s: extract_email_b64(s) is not None,
+                oled=oled,
             )
             if not scanned_email_raw:
                 print("Canceled. Returning to READY.")
@@ -580,9 +777,25 @@ def main():
                 continue
             print("Email QR detected and validated.")
 
-            # CODE_GENERATED: create pickup code, lock the box and show pickup QR
+            # CODE_GENERATED: create pickup code, persist it, lock the box and show pickup QR
             state = SystemState.CODE_GENERATED
             pickup_code = generate_pickup_code()
+            # Persist the code so device remains locked across restarts until
+            # the recipient uses the code.
+            saved = False
+            try:
+                saved = write_persisted_code(pickup_code)
+            except Exception as e:
+                print("[ERROR] write_persisted_code raised:", e)
+                saved = False
+            if not saved:
+                print("[ERROR] Failed to persist pickup code to disk.")
+                if oled:
+                    try:
+                        oled_show_text(oled, ["Failed to save code", "Please retry", "", ""]) 
+                        time.sleep(2)
+                    except Exception:
+                        pass
             code_b64 = btoa(pickup_code)
             area_b64 = btoa(AREA_ID)
             ser_b64 = btoa(str(SER_ID))
@@ -617,7 +830,7 @@ def main():
 
             # After minimum display time, show waiting prompt
             if oled:
-                oled_show_text(oled, ["Waiting for button press", ""]) 
+                oled_show_text(oled, ["Press Button to Scan", "Waiting...", "", "Locked"]) 
 
             # Wait for either edge (press or release) to count as active
             if GPIO is not None:
@@ -646,7 +859,10 @@ def main():
 
             def pickup_predicate(s: str) -> bool:
                 decoded = extract_pickup_code(s)
-                ok = decoded is not None and (decoded == pickup_code or decoded == MASTER_CODE)
+                if decoded is not None:
+                    decoded = decoded.strip()
+                pk = pickup_code.strip() if pickup_code is not None else None
+                ok = decoded is not None and (decoded == pk or decoded == MASTER_CODE)
                 if not ok and decoded is not None:
                     print("Invalid pickup code scanned. Try again.")
                 return ok
@@ -655,6 +871,7 @@ def main():
                 camera,
                 status_text="Scan PICKUP QR (base64 of 4-digit code)",
                 predicate=pickup_predicate,
+                oled=oled,
             )
 
             if not scanned_pickup_raw:
@@ -662,16 +879,20 @@ def main():
                 oled_clear(oled)
                 continue
 
-            # OPENED: unlock briefly then relock and restart
+            # OPENED: unlock and allow recipient to remove package
             state = SystemState.OPENED
             print("State:", state, "- Code verified! UNLOCKING box...")
+            # Clear persisted code now that it's been used
+            try:
+                clear_persisted_code()
+            except Exception:
+                pass
             solenoid.unlock()
             if oled:
                 oled_show_text(oled, ["Unlocked", ""]) 
+            # Give recipient time to open and remove parcel
             time.sleep(3)
-            print("Resetting system to READY and re-LOCKING.")
-            solenoid.lock()
-            time.sleep(0.5)
+            print("Resetting system to READY (box remains UNLOCKED until next cycle).")
             oled_clear(oled)
 
     except KeyboardInterrupt:

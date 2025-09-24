@@ -112,6 +112,36 @@
     ensureAdminAccess();
   </script>
   <div class="page-content">
+  <button id="manageUsersBtn" style="margin-bottom:14px;">Manage Users</button>
+  <div id="usersView" style="display:none; margin-bottom:24px;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <button id="backToMainBtn">&larr; Back</button>
+      <h2 style="margin:0;">User Management</h2>
+      <input id="userSearchInput" type="text" placeholder="Search name or email..." style="flex:1;min-width:220px;padding:6px 8px;" />
+      <select id="userRoleFilter" style="padding:6px 8px; border:1px solid #ccc; border-radius:6px; font-size:13px;">
+        <option value="">All Roles</option>
+        <option value="admin">Admins</option>
+        <option value="user">Users</option>
+      </select>
+      <button id="usersRefreshBtn" style="padding:6px 10px; font-size:13px;">↻ Refresh</button>
+      <span id="usersLoadStatus" style="font-size:12px;opacity:.7;"></span>
+    </div>
+    <div style="overflow-x:auto; margin-top:12px;">
+      <table id="usersTable" style="border-collapse:collapse;min-width:1080px;width:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);">
+        <thead>
+          <tr>
+            <th data-sort="displayName" class="sortable">Name</th>
+            <th data-sort="email" class="sortable">Email</th>
+            <th data-sort="role" class="sortable">Role</th>
+            <th data-sort="phone" class="sortable">Phone</th>
+            <th data-sort="address" class="sortable">Address</th>
+            <th data-sort="createdAt" class="sortable">Created</th>
+          </tr>
+        </thead>
+        <tbody id="usersTbody"><tr><td colspan="6" style="padding:10px;">No data</td></tr></tbody>
+      </table>
+    </div>
+  </div>
   
   
   <h2>SCB Database</h2>
@@ -1057,6 +1087,154 @@
       </div>
     </div>
   </div>
+
+      <style>
+        #usersTable th, #usersTable td { text-align:left; padding:6px 8px; border-bottom:1px solid #eee; font-size:13px; }
+        #usersTable th.sortable { cursor:pointer; user-select:none; }
+        #usersTable select { padding:2px 4px; font-size:12px; }
+      </style>
+
+      <script>
+      // ===== User Management Dynamic View =====
+      (function(){
+        const manageBtn = document.getElementById('manageUsersBtn');
+        const usersView = document.getElementById('usersView');
+        const backBtn = document.getElementById('backToMainBtn');
+        const searchInput = document.getElementById('userSearchInput');
+        const tbody = document.getElementById('usersTbody');
+        const statusEl = document.getElementById('usersLoadStatus');
+        const roleFilter = document.getElementById('userRoleFilter');
+        const usersRefreshBtn = document.getElementById('usersRefreshBtn');
+        let cache = [];
+  let sort = { field: 'email', dir: 'asc' };
+        // Identify main content (everything except usersView) for hiding
+        // We'll wrap SCB Database header + rest implicitly by hiding siblings when needed
+        const mainSelectors = ['h2','div[style]','table#boxesTable'];
+
+        function showUsers(){
+          if (usersView.dataset.active === 'true') return; // guard against re-entry
+          // hide all siblings except usersView (manage button will be hidden separately)
+          document.querySelectorAll('.page-content > *:not(#usersView):not(#manageUsersBtn)').forEach(el=>{
+            if (el.dataset._prevDisplay === undefined) {
+              el.dataset._prevDisplay = el.style.display;
+            }
+            el.style.display='none';
+          });
+          // hide manage button itself to prevent double-click bug
+          if (manageBtn) {
+            if (manageBtn.dataset._prevDisplay === undefined) manageBtn.dataset._prevDisplay = manageBtn.style.display;
+            manageBtn.style.display='none';
+          }
+          usersView.style.display='';
+          usersView.dataset.active = 'true';
+        }
+        function hideUsers(){
+          usersView.style.display='none';
+          delete usersView.dataset.active;
+          // restore siblings (including manage button)
+          document.querySelectorAll('.page-content > *').forEach(el=>{
+            if (el.id === 'usersView') return;
+            if (el.dataset && el.dataset._prevDisplay !== undefined) {
+              el.style.display = el.dataset._prevDisplay;
+              delete el.dataset._prevDisplay;
+            } else {
+              el.style.display='';
+            }
+          });
+        }
+        async function loadUsers(force){
+          statusEl.textContent='Loading...';
+          try {
+            const res = await SCBAuth.fetch('/api/admin/users'+(force?'?t=' + Date.now():''));
+            if (!res.ok) throw new Error('Fetch failed');
+            const data = await res.json();
+            cache = (data.users || []).map(u=> ({
+              ...u,
+              // normalize timestamp for display sorting; we keep raw for final format
+              _createdMs: tsToMs(u.createdAt),
+              _updatedMs: tsToMs(u.updatedAt)
+            }));
+            const now = new Date();
+            statusEl.textContent = `Loaded ${cache.length} @ ${now.toLocaleTimeString()}`;
+            render();
+          } catch(e){ statusEl.textContent='Load failed'; console.warn(e); }
+        }
+        function tsToMs(ts){
+          if (!ts) return null;
+          try {
+            if (typeof ts === 'object') {
+              if (ts.seconds) return ts.seconds * 1000;
+              if (ts._seconds) return ts._seconds * 1000;
+            }
+            if (typeof ts === 'number') return ts > 1e12 ? ts : ts*1000;
+            if (typeof ts === 'string') { const n = Number(ts); if (!isNaN(n)) return n > 1e12 ? n : n*1000; const d=Date.parse(ts); if(!isNaN(d)) return d; }
+          } catch(_){}
+          return null;
+        }
+        function filtered(){
+          const q = (searchInput.value||'').toLowerCase();
+          const roleVal = roleFilter ? roleFilter.value : '';
+          return cache.filter(u => {
+            if (roleVal && u.role !== roleVal) return false;
+            if (!q) return true;
+            return (u.displayName||'').toLowerCase().includes(q) || (u.email||'').toLowerCase().includes(q) || (u.phone||'').toLowerCase().includes(q) || (u.address||'').toLowerCase().includes(q);
+          });
+        }
+        function sortList(list){
+          const { field, dir } = sort;
+          list.sort((a,b)=>{
+            let av, bv;
+            if (field === 'createdAt') { av = a._createdMs || 0; bv = b._createdMs || 0; }
+            else { av = (a[field]||'').toString().toLowerCase(); bv = (b[field]||'').toString().toLowerCase(); }
+            if (av < bv) return dir==='asc'? -1:1;
+            if (av > bv) return dir==='asc'? 1:-1;
+            // tie-break by email
+            const a2 = (a.email||'').toLowerCase();
+            const b2 = (b.email||'').toLowerCase();
+            if (a2 < b2) return -1; if (a2 > b2) return 1; return 0;
+          });
+          return list;
+        }
+        function esc(s){return (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));}
+        function fmtDate(ms){ if(!ms) return ''; try { return new Date(ms).toLocaleDateString(); } catch(_) { return ''; } }
+        function render(){
+          const list = sortList(filtered());
+          if (!list.length){ tbody.innerHTML='<tr><td colspan="6" style="padding:10px;">No users</td></tr>'; return; }
+          tbody.innerHTML = list.map(u=>`<tr>
+            <td>${esc(u.displayName)}</td>
+            <td>${esc(u.email)}</td>
+            <td><select data-uid="${u.id}" data-current="${u.role}"><option value="user"${u.role==='user'?' selected':''}>user</option><option value="admin"${u.role==='admin'?' selected':''}>admin</option></select></td>
+            <td>${esc(u.phone)}</td>
+            <td>${esc(u.address)}</td>
+            <td>${fmtDate(u._createdMs)}</td>
+          </tr>`).join('');
+          tbody.querySelectorAll('select').forEach(sel=> sel.addEventListener('change', onRoleChange));
+        }
+        async function onRoleChange(e){
+          const sel = e.target; const uid = sel.getAttribute('data-uid'); const prev = sel.getAttribute('data-current'); const nextRole = sel.value; if (prev===nextRole) return;
+          if (!confirm(`Change role for user ${uid} from ${prev} to ${nextRole}?`)){ sel.value=prev; return; }
+          sel.disabled=true; const userObj = cache.find(u=>u.id===uid); if (userObj) userObj.role=nextRole; // optimistic
+          try {
+            const res = await SCBAuth.fetch(`/api/admin/users/${encodeURIComponent(uid)}/role`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ role: nextRole }) });
+            if (!res.ok){ const j = await res.json().catch(()=>({})); if (j.error==='last_admin_block') alert('Cannot demote the last remaining admin.'); else alert('Role update failed'); sel.value=prev; if (userObj) userObj.role=prev; }
+            else { sel.setAttribute('data-current', nextRole); }
+          } catch(err){ console.warn(err); alert('Role update error'); sel.value=prev; if (userObj) userObj.role=prev; }
+          finally { sel.disabled=false; }
+        }
+        // Events
+  if (manageBtn) manageBtn.addEventListener('click', ()=>{ showUsers(); loadUsers(true); });
+        if (backBtn) backBtn.addEventListener('click', hideUsers);
+        if (searchInput) searchInput.addEventListener('input', render);
+        if (roleFilter) roleFilter.addEventListener('change', render);
+  if (usersRefreshBtn) usersRefreshBtn.addEventListener('click', ()=> loadUsers(true));
+        document.addEventListener('DOMContentLoaded', ()=>{
+          document.querySelectorAll('#usersTable thead th.sortable').forEach(th=>{
+            th.addEventListener('click', ()=>{ const f=th.getAttribute('data-sort'); if (sort.field===f) sort.dir=sort.dir==='asc'?'desc':'asc'; else { sort.field=f; sort.dir='asc'; } render(); });
+          });
+        });
+      })();
+      // ===== End User Management Dynamic View =====
+      </script>
 
   </div>
 </body>

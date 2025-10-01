@@ -27,16 +27,19 @@ if (!admin.apps.length) {
 const db = admin.firestore();
 
 // Download official NZ postcode data from Stats NZ
-async function downloadOfficialNZPostcodes() {
+async function downloadOfficialNZPostcodes(customUrl) {
+    const apiUrl = customUrl || process.env.POSTCODE_WFS_URL || 'https://datafinder.stats.govt.nz/services?request=GetFeature&service=WFS&version=1.0.0&typeName=layer-92210&outputFormat=json&maxFeatures=10000';
     console.log('Downloading official NZ postcode data...');
-    
-    // Using Stats NZ address data API
-    const apiUrl = 'https://datafinder.stats.govt.nz/services?request=GetFeature&service=WFS&version=1.0.0&typeName=layer-92210&outputFormat=json&maxFeatures=10000';
-    
+    console.log('Source URL:', apiUrl);
+    console.log('Tip: Provide a new URL with --url <endpoint> or env POSTCODE_WFS_URL if this endpoint is deprecated (Stats NZ Datafinder was retired; newer ArcGIS services may apply).');
+
     return new Promise((resolve, reject) => {
         https.get(apiUrl, (response) => {
             if (response.statusCode !== 200) {
-                reject(new Error(`HTTP ${response.statusCode}: ${response.statusMessage}`));
+                const hint = (response.statusCode === 404)
+                    ? ' (The legacy Datafinder endpoint may be deprecated. Obtain an updated WFS/ArcGIS REST or supply a curated CSV.)'
+                    : '';
+                reject(new Error(`HTTP ${response.statusCode}: ${response.statusMessage}${hint}`));
                 return;
             }
 
@@ -92,242 +95,54 @@ function processStatsNZData(data) {
     return Array.from(postcodeMap.values());
 }
 
-// Fallback to comprehensive manual dataset if API fails
-function getComprehensiveNZPostcodes() {
-    console.log('Using comprehensive manual NZ postcode dataset...');
-    
-    return [
-        // Auckland Region (0xxx, 1xxx, 2xxx)
-        { postcode: '0110', suburb: 'Devonport', city: 'Auckland' },
-        { postcode: '0112', suburb: 'Devonport', city: 'Auckland' },
-        { postcode: '0113', suburb: 'Ngataringa Bay', city: 'Auckland' },
-        { postcode: '0114', suburb: 'Narrow Neck', city: 'Auckland' },
-        { postcode: '0115', suburb: 'Bayswater', city: 'Auckland' },
-        { postcode: '0116', suburb: 'Belmont', city: 'Auckland' },
-        { postcode: '0117', suburb: 'Hauraki', city: 'Auckland' },
-        { postcode: '0118', suburb: 'Takapuna', city: 'Auckland' },
-        { postcode: '0119', suburb: 'Milford', city: 'Auckland' },
-        { postcode: '0121', suburb: 'Castor Bay', city: 'Auckland' },
-        { postcode: '0122', suburb: 'Campbells Bay', city: 'Auckland' },
-        { postcode: '0123', suburb: 'Mairangi Bay', city: 'Auckland' },
-        { postcode: '0124', suburb: 'Rothesay Bay', city: 'Auckland' },
-        { postcode: '0125', suburb: 'Murrays Bay', city: 'Auckland' },
-        { postcode: '0126', suburb: 'Mairangi Bay', city: 'Auckland' },
-        { postcode: '0127', suburb: 'Browns Bay', city: 'Auckland' },
-        { postcode: '0128', suburb: 'Long Bay', city: 'Auckland' },
-        { postcode: '0129', suburb: 'Torbay', city: 'Auckland' },
-        { postcode: '0130', suburb: 'Waiake', city: 'Auckland' },
-        { postcode: '0131', suburb: 'Deep Creek', city: 'Auckland' },
-        { postcode: '0132', suburb: 'Torbay', city: 'Auckland' },
-        { postcode: '0604', suburb: 'Henderson', city: 'Auckland' },
-        { postcode: '0610', suburb: 'New Lynn', city: 'Auckland' },
-        { postcode: '0612', suburb: 'Avondale', city: 'Auckland' },
-        { postcode: '0614', suburb: 'Blockhouse Bay', city: 'Auckland' },
-        { postcode: '0622', suburb: 'Albany', city: 'Auckland' },
-        { postcode: '0626', suburb: 'Glenfield', city: 'Auckland' },
-        { postcode: '0632', suburb: 'Birkenhead', city: 'Auckland' },
-        { postcode: '0651', suburb: 'Titirangi', city: 'Auckland' },
-        
-        // Auckland Central
-        { postcode: '1010', suburb: 'Auckland Central', city: 'Auckland' },
-        { postcode: '1011', suburb: 'Auckland Central', city: 'Auckland' },
-        { postcode: '1020', suburb: 'Auckland Central', city: 'Auckland' },
-        { postcode: '1021', suburb: 'Auckland Central', city: 'Auckland' },
-        { postcode: '1023', suburb: 'Auckland Central', city: 'Auckland' },
-        { postcode: '1030', suburb: 'Auckland Central', city: 'Auckland' },
-        { postcode: '1041', suburb: 'Ponsonby', city: 'Auckland' },
-        { postcode: '1050', suburb: 'Parnell', city: 'Auckland' },
-        { postcode: '1051', suburb: 'Epsom', city: 'Auckland' },
-        { postcode: '1052', suburb: 'Epsom', city: 'Auckland' },
-        { postcode: '1061', suburb: 'Grafton', city: 'Auckland' },
-        { postcode: '1062', suburb: 'Grafton', city: 'Auckland' },
-        { postcode: '1071', suburb: 'Mount Eden', city: 'Auckland' },
-        { postcode: '1072', suburb: 'Newmarket', city: 'Auckland' },
-        
-        // South Auckland
-        { postcode: '1640', suburb: 'Papatoetoe', city: 'Auckland' },
-        { postcode: '1741', suburb: 'Mangere', city: 'Auckland' },
-        { postcode: '1743', suburb: 'Mangere East', city: 'Auckland' },
-        { postcode: '2016', suburb: 'Otara', city: 'Auckland' },
-        { postcode: '2025', suburb: 'Manurewa', city: 'Auckland' },
-        { postcode: '2103', suburb: 'Papakura', city: 'Auckland' },
-        
-        // Wellington Region
-        { postcode: '5010', suburb: 'Porirua', city: 'Porirua' },
-        { postcode: '5012', suburb: 'Whitby', city: 'Porirua' },
-        { postcode: '5022', suburb: 'Paremata', city: 'Porirua' },
-        { postcode: '6011', suburb: 'Wellington Central', city: 'Wellington' },
-        { postcode: '6012', suburb: 'Wellington Central', city: 'Wellington' },
-        { postcode: '6013', suburb: 'Wellington Central', city: 'Wellington' },
-        { postcode: '6014', suburb: 'Wellington Central', city: 'Wellington' },
-        { postcode: '6015', suburb: 'Wellington Central', city: 'Wellington' },
-        { postcode: '6021', suburb: 'Mount Victoria', city: 'Wellington' },
-        { postcode: '6022', suburb: 'Mount Cook', city: 'Wellington' },
-        { postcode: '6023', suburb: 'Newtown', city: 'Wellington' },
-        { postcode: '6024', suburb: 'Berhampore', city: 'Wellington' },
-        { postcode: '6025', suburb: 'Island Bay', city: 'Wellington' },
-        { postcode: '6026', suburb: 'Houghton Bay', city: 'Wellington' },
-        { postcode: '6035', suburb: 'Kelburn', city: 'Wellington' },
-        { postcode: '6037', suburb: 'Karori', city: 'Wellington' },
-        { postcode: '6041', suburb: 'Lower Hutt', city: 'Lower Hutt' },
-        { postcode: '6042', suburb: 'Petone', city: 'Lower Hutt' },
-        { postcode: '6043', suburb: 'Eastbourne', city: 'Lower Hutt' },
-        { postcode: '5018', suburb: 'Upper Hutt', city: 'Upper Hutt' },
-        
-        // Canterbury Region (Christchurch)
-        { postcode: '8011', suburb: 'Christchurch Central', city: 'Christchurch' },
-        { postcode: '8013', suburb: 'Christchurch Central', city: 'Christchurch' },
-        { postcode: '8014', suburb: 'Christchurch Central', city: 'Christchurch' },
-        { postcode: '8015', suburb: 'Christchurch Central', city: 'Christchurch' },
-        { postcode: '8023', suburb: 'Riccarton', city: 'Christchurch' },
-        { postcode: '8024', suburb: 'Upper Riccarton', city: 'Christchurch' },
-        { postcode: '8025', suburb: 'Ilam', city: 'Christchurch' },
-        { postcode: '8041', suburb: 'Fendalton', city: 'Christchurch' },
-        { postcode: '8042', suburb: 'Bryndwr', city: 'Christchurch' },
-        { postcode: '8051', suburb: 'Papanui', city: 'Christchurch' },
-        { postcode: '8052', suburb: 'Merivale', city: 'Christchurch' },
-        { postcode: '8061', suburb: 'Cashmere', city: 'Christchurch' },
-        { postcode: '8062', suburb: 'Huntsbury', city: 'Christchurch' },
-        { postcode: '8081', suburb: 'Sydenham', city: 'Christchurch' },
-        { postcode: '8082', suburb: 'Addington', city: 'Christchurch' },
-        { postcode: '8083', suburb: 'Spreydon', city: 'Christchurch' },
-        { postcode: '8091', suburb: 'New Brighton', city: 'Christchurch' },
-        { postcode: '8092', suburb: 'Bexley', city: 'Christchurch' },
-        { postcode: '8093', suburb: 'Aranui', city: 'Christchurch' },
-        
-        // Otago Region (Dunedin)
-        { postcode: '9010', suburb: 'Dunedin Central', city: 'Dunedin' },
-        { postcode: '9011', suburb: 'Dunedin Central', city: 'Dunedin' },
-        { postcode: '9012', suburb: 'South Dunedin', city: 'Dunedin' },
-        { postcode: '9013', suburb: 'Caversham', city: 'Dunedin' },
-        { postcode: '9014', suburb: 'Forbury', city: 'Dunedin' },
-        { postcode: '9016', suburb: 'Musselburgh', city: 'Dunedin' },
-        { postcode: '9017', suburb: 'St Kilda', city: 'Dunedin' },
-        { postcode: '9018', suburb: 'St Clair', city: 'Dunedin' },
-        { postcode: '9022', suburb: 'Roslyn', city: 'Dunedin' },
-        { postcode: '9023', suburb: 'Maori Hill', city: 'Dunedin' },
-        { postcode: '9024', suburb: 'Mornington', city: 'Dunedin' },
-        
-        // Waikato Region (Hamilton)
-        { postcode: '3204', suburb: 'Hamilton Central', city: 'Hamilton' },
-        { postcode: '3206', suburb: 'Hamilton East', city: 'Hamilton' },
-        { postcode: '3210', suburb: 'Hamilton North', city: 'Hamilton' },
-        { postcode: '3214', suburb: 'Hillcrest', city: 'Hamilton' },
-        { postcode: '3216', suburb: 'Dinsdale', city: 'Hamilton' },
-        { postcode: '3218', suburb: 'Te Rapa', city: 'Hamilton' },
-        { postcode: '3220', suburb: 'Chartwell', city: 'Hamilton' },
-        
-        // Bay of Plenty (Tauranga)
-        { postcode: '3110', suburb: 'Tauranga Central', city: 'Tauranga' },
-        { postcode: '3112', suburb: 'Mount Maunganui', city: 'Tauranga' },
-        { postcode: '3116', suburb: 'Papamoa', city: 'Tauranga' },
-        { postcode: '3118', suburb: 'Bethlehem', city: 'Tauranga' },
-        { postcode: '3119', suburb: 'Welcome Bay', city: 'Tauranga' },
-        { postcode: '3121', suburb: 'Otumoetai', city: 'Tauranga' },
-        
-        // Rotorua
-        { postcode: '3010', suburb: 'Rotorua Central', city: 'Rotorua' },
-        { postcode: '3015', suburb: 'Rotorua Lakes', city: 'Rotorua' },
-        
-        // Manawatu (Palmerston North)
-        { postcode: '4410', suburb: 'Palmerston North Central', city: 'Palmerston North' },
-        { postcode: '4412', suburb: 'Roslyn', city: 'Palmerston North' },
-        { postcode: '4414', suburb: 'Takaro', city: 'Palmerston North' },
-        { postcode: '4472', suburb: 'Massey', city: 'Palmerston North' },
-        
-        // Hawke's Bay (Napier/Hastings)
-        { postcode: '4110', suburb: 'Napier Central', city: 'Napier' },
-        { postcode: '4112', suburb: 'Napier South', city: 'Napier' },
-        { postcode: '4114', suburb: 'Maraenui', city: 'Napier' },
-        { postcode: '4120', suburb: 'Hastings Central', city: 'Hastings' },
-        { postcode: '4122', suburb: 'Flaxmere', city: 'Hastings' },
-        { postcode: '4124', suburb: 'Camberley', city: 'Hastings' },
-        
-        // Taranaki (New Plymouth)
-        { postcode: '4310', suburb: 'New Plymouth Central', city: 'New Plymouth' },
-        { postcode: '4312', suburb: 'Fitzroy', city: 'New Plymouth' },
-        { postcode: '4314', suburb: 'Strandon', city: 'New Plymouth' },
-        { postcode: '4316', suburb: 'Vogeltown', city: 'New Plymouth' },
-        
-        // Nelson/Marlborough
-        { postcode: '7010', suburb: 'Nelson Central', city: 'Nelson' },
-        { postcode: '7011', suburb: 'Nelson South', city: 'Nelson' },
-        { postcode: '7012', suburb: 'Stoke', city: 'Nelson' },
-        { postcode: '7201', suburb: 'Blenheim', city: 'Blenheim' },
-        
-        // West Coast
-        { postcode: '7805', suburb: 'Greymouth', city: 'Greymouth' },
-        { postcode: '7910', suburb: 'Hokitika', city: 'Hokitika' },
-        
-        // Southland (Invercargill)
-        { postcode: '9810', suburb: 'Invercargill Central', city: 'Invercargill' },
-        { postcode: '9812', suburb: 'Newfield', city: 'Invercargill' },
-        { postcode: '9814', suburb: 'Georgetown', city: 'Invercargill' },
-        { postcode: '9816', suburb: 'Appleby', city: 'Invercargill' },
-        
-        // Northland (Whangarei)
-        { postcode: '0110', suburb: 'Whangarei Central', city: 'Whangarei' },
-        { postcode: '0112', suburb: 'Kamo', city: 'Whangarei' },
-        { postcode: '0114', suburb: 'Tikipunga', city: 'Whangarei' },
-        { postcode: '0116', suburb: 'Otangarei', city: 'Whangarei' },
-        
-        // Gisborne
-        { postcode: '4010', suburb: 'Gisborne Central', city: 'Gisborne' },
-        { postcode: '4011', suburb: 'Mangapapa', city: 'Gisborne' },
-        
-        // More Auckland suburbs
-        { postcode: '1025', suburb: 'St Marys Bay', city: 'Auckland' },
-        { postcode: '1026', suburb: 'Herne Bay', city: 'Auckland' },
-        { postcode: '1060', suburb: 'Grey Lynn', city: 'Auckland' },
-        { postcode: '1011', suburb: 'Freemans Bay', city: 'Auckland' },
-        { postcode: '1021', suburb: 'Wynyard Quarter', city: 'Auckland' },
-        { postcode: '1081', suburb: 'Three Kings', city: 'Auckland' },
-        { postcode: '1082', suburb: 'Mount Roskill', city: 'Auckland' },
-        { postcode: '1061', suburb: 'Eden Terrace', city: 'Auckland' },
-        { postcode: '1024', suburb: 'Kingsland', city: 'Auckland' },
-        { postcode: '1025', suburb: 'Morningside', city: 'Auckland' },
-        { postcode: '1026', suburb: 'Point Chevalier', city: 'Auckland' },
-        { postcode: '1027', suburb: 'Western Springs', city: 'Auckland' },
-        { postcode: '1042', suburb: 'Mount Albert', city: 'Auckland' },
-        { postcode: '1055', suburb: 'Remuera', city: 'Auckland' },
-        { postcode: '1071', suburb: 'Mount Eden', city: 'Auckland' },
-        { postcode: '1072', suburb: 'Newmarket', city: 'Auckland' },
-        { postcode: '1073', suburb: 'Mount Eden', city: 'Auckland' },
-        { postcode: '1051', suburb: 'Epsom', city: 'Auckland' },
-        { postcode: '1023', suburb: 'Greenlane', city: 'Auckland' },
-        { postcode: '1061', suburb: 'Grafton', city: 'Auckland' },
-        { postcode: '1010', suburb: 'Mechanics Bay', city: 'Auckland' },
-        { postcode: '1052', suburb: 'One Tree Hill', city: 'Auckland' },
-        { postcode: '1061', suburb: 'Grafton', city: 'Auckland' },
-        { postcode: '1023', suburb: 'Onehunga', city: 'Auckland' },
-        { postcode: '1061', suburb: 'Grafton', city: 'Auckland' },
-        { postcode: '1025', suburb: 'Penrose', city: 'Auckland' },
-        { postcode: '1061', suburb: 'Ellerslie', city: 'Auckland' },
-        { postcode: '1050', suburb: 'Parnell', city: 'Auckland' }
-    ];
-}
+// Manual fallback dataset removed due to inaccuracy. Only authoritative sources
+// (official endpoint or supplied CSV) are allowed now.
 
 async function batchImportPostcodes(postcodes) {
-    console.log(`Starting import of ${postcodes.length} postcodes...`);
-    
-    const batchSize = 500; // Firestore batch limit
+    console.log(`Starting import of ${postcodes.length} postcodes (dedupe + deterministic IDs)...`);
+
+    // Build deterministic ids: <postcode>-<suburb-slug>-<city-slug>
+    const slug = (s) => s.toString().trim().toLowerCase()
+        .normalize('NFKD')
+        .replace(/[^a-z0-9\s-]/g,'')
+        .replace(/\s+/g,'-')
+        .replace(/-+/g,'-')
+        .slice(0,60);
+
+    let batch = db.batch();
+    let ops = 0;
     let imported = 0;
-    
-    for (let i = 0; i < postcodes.length; i += batchSize) {
-        const batch = db.batch();
-        const batchData = postcodes.slice(i, i + batchSize);
-        
-        batchData.forEach((postcode) => {
-            const docRef = db.collection('postcodes').doc();
-            batch.set(docRef, postcode);
-        });
-        
-        await batch.commit();
-        imported += batchData.length;
-        console.log(`Imported ${imported}/${postcodes.length} postcodes...`);
+    const seen = new Set();
+
+    for (const raw of postcodes) {
+        if (!raw || !raw.postcode || !raw.suburb || !raw.city) continue;
+        const pc = String(raw.postcode).trim();
+        if (!/^\d{4}$/.test(pc)) continue; // enforce 4-digit
+        const sub = String(raw.suburb).trim();
+        const city = String(raw.city).trim();
+        const id = `${pc}-${slug(sub)}-${slug(city)}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const docRef = db.collection('postcodes').doc(id);
+        batch.set(docRef, {
+            postcode: pc,
+            suburb: sub,
+            city: city,
+            searchTerms: [pc.toLowerCase(), sub.toLowerCase(), city.toLowerCase()],
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            createdAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+        ops++; imported++;
+        if (ops === 500) {
+            await batch.commit();
+            console.log(`Committed batch – imported so far: ${imported}`);
+            batch = db.batch(); ops = 0;
+        }
     }
-    
-    console.log(`✅ Successfully imported ${imported} postcodes to Firestore`);
+    if (ops) {
+        await batch.commit();
+    }
+    console.log(`✅ Successfully imported/merged ${imported} unique postcode documents.`);
 }
 
 // Create sample data if no CSV provided
@@ -404,44 +219,17 @@ async function importFromCSV(csvFilePath) {
 }
 
 // Import comprehensive NZ postcode data
-async function importComprehensiveData() {
-    console.log('Importing comprehensive NZ postcode dataset...');
-    
+async function importComprehensiveData(opts = {}) {
+    console.log('Importing NZ postcode dataset (preferring official Stats NZ)...');
     try {
-        // Try to download official data first
-        const officialData = await downloadOfficialNZPostcodes();
-        console.log(`Downloaded ${officialData.length} official postcodes`);
-        
-        // Add searchTerms to official data
-        const processedData = officialData.map(p => ({
-            ...p,
-            searchTerms: [
-                p.postcode.toLowerCase(),
-                p.suburb.toLowerCase(),
-                p.city.toLowerCase()
-            ],
-            createdAt: admin.firestore.FieldValue.serverTimestamp()
-        }));
-        
+        const officialData = await downloadOfficialNZPostcodes(opts.customUrl);
+        console.log(`Downloaded ${officialData.length} official features`);
+        const processedData = officialData.map(p => ({ ...p }));
         await batchImportPostcodes(processedData);
-        return true;
+        return { source: 'official', count: processedData.length };
     } catch (error) {
-        console.warn('Official data download failed, using comprehensive manual dataset:', error.message);
-        
-        // Fallback to comprehensive manual data
-        const manualData = getComprehensiveNZPostcodes();
-        const processedData = manualData.map(p => ({
-            ...p,
-            searchTerms: [
-                p.postcode.toLowerCase(),
-                p.suburb.toLowerCase(),
-                p.city.toLowerCase()
-            ],
-            createdAt: admin.firestore.FieldValue.serverTimestamp()
-        }));
-        
-        await batchImportPostcodes(processedData);
-        return true;
+        console.warn('Official data download failed:', error.message);
+        throw error; // Caller decides fallback
     }
 }
 
@@ -459,40 +247,34 @@ async function main() {
             console.log(`Deleted ${snapshot.docs.length} existing postcodes`);
         }
 
-        // Determine import method
+    const forceOfficial = process.argv.includes('--official');
+        const urlArgIndex = process.argv.findIndex(a => a === '--url');
+        let customUrl = null;
+        if (urlArgIndex !== -1 && process.argv[urlArgIndex + 1]) {
+            customUrl = process.argv[urlArgIndex + 1];
+        }
+
         if (csvPath && fs.existsSync(csvPath)) {
             console.log(`Importing from CSV: ${csvPath}`);
             const success = await importFromCSV(csvPath);
             if (!success) {
-                console.log('CSV import failed, using comprehensive dataset...');
-                const manualData = getComprehensiveNZPostcodes();
-                const processedData = manualData.map(p => ({
-                    ...p,
-                    searchTerms: [
-                        p.postcode.toLowerCase(),
-                        p.suburb.toLowerCase(),
-                        p.city.toLowerCase()
-                    ],
-                    createdAt: admin.firestore.FieldValue.serverTimestamp()
-                }));
-                await batchImportPostcodes(processedData);
+                if (forceOfficial) {
+                    console.log('CSV failed; attempting official download...');
+                    await importComprehensiveData();
+                } else {
+                    throw new Error('CSV import failed and no fallback mode selected (use --official)');
+                }
             }
-        } else if (process.argv.includes('--official')) {
-            console.log('Downloading official NZ postcode data...');
-            await importComprehensiveData();
-        } else {
-            console.log('Using comprehensive NZ postcode dataset...');
-            const manualData = getComprehensiveNZPostcodes();
-            const processedData = manualData.map(p => ({
-                ...p,
-                searchTerms: [
-                    p.postcode.toLowerCase(),
-                    p.suburb.toLowerCase(),
-                    p.city.toLowerCase()
-                ],
-                createdAt: admin.firestore.FieldValue.serverTimestamp()
-            }));
-            await batchImportPostcodes(processedData);
+        } else if (forceOfficial || !csvPath) {
+            console.log('Attempting official Stats NZ postcode import...');
+            try {
+                await importComprehensiveData({ customUrl });
+            } catch (e) {
+                console.error('\nOfficial import failed. Suggested next steps:\n' +
+                    ' 1. Obtain an authoritative CSV (columns: postcode,suburb,city) and run: node scripts/importPostcodes.js path/to/file.csv\n' +
+                    ' 2. OR retry with a new WFS/REST URL: node scripts/importPostcodes.js --official --url <new-endpoint>');
+                throw e;
+            }
         }
     } catch (error) {
         console.error('Import failed:', error);

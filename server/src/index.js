@@ -843,6 +843,66 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
     }
 });
 
+// Public endpoint: given a qrKeyId (code) return the box locationDescription where the parcel was delivered
+// Query string: ?code=... or ?c=...
+app.get('/api/parcels/box-location', async (req, res) => {
+    try {
+        const code = req.query.code || req.query.c;
+        if (!code) return res.status(400).json({ error: 'Missing code' });
+
+        const snap = await db.collection('parcels').where('qrKeyId', '==', String(code)).limit(1).get();
+        if (snap.empty) return res.status(404).json({ error: 'Parcel not found' });
+
+        const parcel = snap.docs[0].data() || {};
+        const rawSerial = (parcel.serialNumber || parcel.serial || '') + '';
+        const digits = String(rawSerial).replace(/\D/g, '');
+        let post = parcel.postCode || parcel.postcode || null;
+        let serial8 = digits;
+
+        if (!digits) {
+            return res.status(404).json({ error: 'Parcel has no serial number' });
+        }
+
+        if (digits.length === 12) {
+            if (!post) post = digits.slice(0,4);
+            serial8 = digits.slice(-8);
+        } else if (digits.length <= 8) {
+            serial8 = digits.padStart(8, '0');
+        } else if (digits.length > 12) {
+            serial8 = digits.slice(-8);
+            if (!post && digits.length >= 12) post = digits.slice(0,4);
+        }
+
+        // Try direct doc id lookup
+        let boxDoc = null;
+        if (post) {
+            const docId = `${post}-${serial8}`;
+            const ref = db.collection('boxes').doc(docId);
+            const d = await ref.get();
+            if (d.exists) boxDoc = d;
+        }
+
+        // Fallback to query
+        if (!boxDoc) {
+            let q = db.collection('boxes').where('serialNumber', '==', serial8);
+            if (post) q = q.where('postCode', '==', String(post));
+            const bSnap = await q.limit(1).get();
+            if (!bSnap.empty) boxDoc = bSnap.docs[0];
+        }
+
+        if (!boxDoc) return res.status(404).json({ error: 'Box not found for this parcel' });
+
+        const box = boxDoc.data() || {};
+        const locationDescription = box.locationDescription || null;
+        const address = box.address || null;
+
+        return res.json({ success: true, locationDescription, address, boxId: boxDoc.id });
+    } catch (e) {
+        console.error('Failed to lookup box location (server)', e && e.message ? e.message : e);
+        return res.status(500).json({ error: e.message });
+    }
+});
+
 // ================== USER MANAGEMENT (Admin) ==================
 // List users (minimal fields). Scale note: fine <= ~300 users (current requirement)
 app.get('/api/admin/users', authenticateFirebase, requireRole('admin'), async (req, res) => {

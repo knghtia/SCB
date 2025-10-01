@@ -22,7 +22,8 @@ $SUDO apt install -y build-essential cmake pkg-config \
   libv4l-dev libxvidcore-dev libx264-dev \
   libgtk2.0-dev libatlas-base-dev gfortran \
   python3-dev python3-venv libopenjp2-7 libopenjp2-7-dev \
-  libzbar0 libzbar-dev i2c-tools
+  libzbar0 libzbar-dev i2c-tools \
+  
 
 echo "--- Enabling I2C and camera (interactive) ---"
 echo "If prompted, allow raspi-config to enable camera and I2C. If you prefer non-interactive, run: sudo raspi-config nonint do_camera 0 && sudo raspi-config nonint do_i2c 0"

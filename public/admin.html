@@ -516,7 +516,12 @@
     if (areaForm) areaForm.style.display = 'none';
   if (openAreaBtn) openAreaBtn.addEventListener('click', () => toggleAreaForm());
   const refreshBtn = document.getElementById('refreshBtn');
-  if (refreshBtn) refreshBtn.addEventListener('click', () => loadBoxes());
+  if (refreshBtn) refreshBtn.addEventListener('click', () => {
+    // Ensure per-area deliveries cache is cleared so recent delivery cells
+    // are re-fetched and show the most up-to-date delivered times.
+    try { window.areaDeliveriesCache = {}; } catch (e) { /* ignore */ }
+    loadBoxes();
+  });
     });
 
     function applySearchFilter() {

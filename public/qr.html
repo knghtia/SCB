@@ -4,18 +4,46 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Document</title>
+    <style>
+        /* Page layout and container */
+        body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+        #container { background-color: #f3f4f6; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px; }
+        /* Card that sits on the grey background */
+        #card { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); max-width: 440px; width: 100%; }
+
+        /* Responsive canvas */
+        #display { width: 200px; height: 200px; max-width: 80%; margin-bottom: 8px; }
+
+        /* Shared button style. On small screens buttons are full width; on larger screens fixed width for consistent layout */
+        .qr-btn { margin: 10px 0; padding: 0.75rem 1.5rem; color: #fff; border: none; border-radius: 6px; font-size: 1rem; cursor: pointer; display: inline-block; text-align: center; text-decoration: none; box-sizing: border-box; }
+        .qr-btn:disabled { opacity: 0.7; cursor: default; }
+        /* Full width for small screens */
+        .qr-btn { width: 100%; }
+        /* Specific colors */
+        .qr-btn.primary { background-color: #3599dc; }
+        .qr-btn.positive { background-color: #16a34a; }
+
+        /* Larger screens: limit button width so they match visually and aren't too wide */
+        @media (min-width: 520px) {
+            .qr-btn { width: 220px; }
+            #display { width: 220px; height: 220px; }
+            #card { padding: 32px; }
+        }
+    </style>
 </head>
 <body>
-    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh;">
-        <p style="font-size: 1.5rem; margin-bottom: 1.5rem;" id="message">This page is empty</p>
-        <canvas id="display" width="200" height="200"></canvas>
-        <button id="retrieveBtn" onclick="onParcelRetrieved()" style="margin: 10px; padding: 0.75rem 1.5rem; background-color: #16a34a; color: #fff; border: none; border-radius: 4px; font-size: 1rem; margin-bottom: 1rem; cursor: pointer; display: none;">
-            I have recieved my parcel
-        </button>
-        <a href="./home" style="margin: 10px; padding: 0.75rem 1.5rem; background-color: #3599dc; color: #fff; border: none; border-radius: 4px; font-size: 1rem; margin-bottom: 1rem; cursor: pointer; ">
-            Return to home
-        </a>
-
+    <div id="container">
+        <div id="card">
+            <p style="font-size: 1.5rem; margin-bottom: 1.5rem;" id="message">This page is empty</p>
+            <p id="boxLocation" style="font-size: 1.1rem; margin-bottom: 1rem; color:#444;">&nbsp;</p>
+            <canvas id="display" width="200" height="200"></canvas>
+            <button id="retrieveBtn" onclick="onParcelRetrieved()" class="qr-btn positive" style="display: none;">
+                I have recieved my parcel
+            </button>
+            <a href="./home" class="qr-btn primary" role="button">
+                Return to home
+            </a>
+        </div>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
     <script src="./auth.js"></script>
@@ -40,6 +68,8 @@
         // Show the retrieve button only when a code is present
         if (code) {
             document.getElementById('retrieveBtn').style.display = 'inline-block';
+            // Fetch and show the box location associated with this QR / parcel (server-side lookup)
+            try { showBoxLocation(); } catch(e){ console.error(e); }
         }
 
         // Helper to load external scripts
@@ -94,6 +124,28 @@
                 console.error('Failed to update parcel status', e);
                 msg.textContent = 'Failed to update parcel status.';
                 btn.disabled = false; btn.textContent = 'I have recieved my parcel';
+            }
+        }
+        
+        // Ask the server to lookup parcel->box (avoids Firestore client permissions)
+        async function showBoxLocation(){
+            const locEl = document.getElementById('boxLocation');
+            const msg = document.getElementById('message');
+            if (!code) { locEl.textContent = ''; return; }
+            locEl.textContent = 'Loading box location...';
+            try {
+                const resp = await fetch(`/api/parcels/box-location?c=${encodeURIComponent(code)}`);
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok) {
+                    locEl.textContent = data && data.error ? data.error : 'Box location not available';
+                    return;
+                }
+                const desc = data.locationDescription || (data.address ? `${data.address.streetNumber || ''} ${data.address.streetName || ''} ${data.address.city || ''}`.trim() : null);
+                locEl.textContent = desc || 'Location not available';
+                msg.textContent = 'Parcel delivered to:';
+            } catch (e) {
+                console.error('Failed to load box location (client)', e);
+                locEl.textContent = 'Failed to load box location.';
             }
         }
         

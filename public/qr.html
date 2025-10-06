@@ -8,8 +8,11 @@
         /* Page layout and container */
         body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
         #container { background-color: #f3f4f6; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px; }
-        /* Card that sits on the grey background */
-        #card { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); max-width: 440px; width: 100%; }
+    /* Card that sits on the grey background */
+    #card { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); max-width: 440px; width: 100%; text-align: center; }
+
+    /* Light grey outlined info box for message and location */
+    .info-box { width: 100%; border: 1px solid #e5e7eb; background: #fafafa; padding: 12px; border-radius: 8px; margin-bottom: 12px; box-sizing: border-box; }
 
         /* Responsive canvas */
         #display { width: 200px; height: 200px; max-width: 80%; margin-bottom: 8px; }
@@ -34,8 +37,10 @@
 <body>
     <div id="container">
         <div id="card">
-            <p style="font-size: 1.5rem; margin-bottom: 1.5rem;" id="message">This page is empty</p>
-            <p id="boxLocation" style="font-size: 1.1rem; margin-bottom: 1rem; color:#444;">&nbsp;</p>
+            <div class="info-box">
+                <p style="font-size: 1.5rem; margin: 0 0 8px 0;" id="message">This page is empty</p>
+                <p id="boxLocation" style="font-size: 1.1rem; margin: 0; color:#444;">&nbsp;</p>
+            </div>
             <canvas id="display" width="200" height="200"></canvas>
             <button id="retrieveBtn" onclick="onParcelRetrieved()" class="qr-btn positive" style="display: none;">
                 I have received my parcel
@@ -53,9 +58,65 @@
         const params = new URLSearchParams(window.location.search);
         var code;
 
+        // Helper: basic email regex
+        function looksLikeEmail(s) {
+            if (!s || typeof s !== 'string') return false;
+            // simple permissive email regex
+            return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
+        }
+
+        // Try to decode base64 segments from the code
+        function tryDecodeEmailFromCode(raw) {
+            if (!raw || typeof raw !== 'string') return null;
+            // If raw itself looks like an email, return it
+            if (looksLikeEmail(raw)) return raw.trim();
+
+            // If contains colon, try left side (common format like base64data:123)
+            const parts = raw.split(':');
+            const candidates = [];
+            if (parts.length > 1) candidates.push(parts[0]);
+            // also try whole raw
+            candidates.push(raw);
+
+            for (let cand of candidates) {
+                // Try base64 decode
+                try {
+                    // atob may throw for invalid base64
+                    const dec = atob(cand);
+                    if (looksLikeEmail(dec)) return dec.trim();
+                } catch (_) {}
+                // try decodeURIComponent
+                try {
+                    const dec2 = decodeURIComponent(cand);
+                    if (looksLikeEmail(dec2)) return dec2.trim();
+                } catch (_) {}
+                // finally check the candidate itself
+                if (looksLikeEmail(cand)) return cand.trim();
+            }
+            return null;
+        }
+
         if(params.has("c")) {
             code = params.get("c");
-            document.getElementById('message').textContent = "QR Key Code";
+            // Check if the decoded text represents an email address and show a personal label if so
+            const email = tryDecodeEmailFromCode(code);
+            if (email) {
+                // Show bold title then email on the next line. Escape the email to avoid inserting unsafe HTML.
+                function escapeHtml(str) {
+                    return String(str)
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;')
+                        .replace(/'/g, '&#39;');
+                }
+                const msgEl = document.getElementById('message');
+                msgEl.innerHTML = `<strong>Personal QR Code</strong><br>${escapeHtml(email)}`;
+                // hide retrieve button for personal QR codes (not parcel-related)
+                document.getElementById('retrieveBtn').style.display = 'none';
+            } else {
+                document.getElementById('message').textContent = "QR Key Code";
+            }
         }
         else document.getElementById("display").style.display = "none";
 
@@ -65,11 +126,15 @@
             if (error) console.error(error)
         })
 
-        // Show the retrieve button only when a code is present
+        // Show the retrieve button only when a non-email code is present
         if (code) {
-            document.getElementById('retrieveBtn').style.display = 'inline-block';
-            // Fetch and show the box location associated with this QR / parcel (server-side lookup)
-            try { showBoxLocation(); } catch(e){ console.error(e); }
+            // If this code decodes to an email we already set the message and hid the button above
+            const isPersonal = tryDecodeEmailFromCode(code) !== null;
+            if (!isPersonal) {
+                document.getElementById('retrieveBtn').style.display = 'inline-block';
+                // Fetch and show the box location associated with this QR / parcel (server-side lookup)
+                try { showBoxLocation(); } catch(e){ console.error(e); }
+            }
         }
 
         // Helper to load external scripts

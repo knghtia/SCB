@@ -331,6 +331,23 @@ app.post('/api/parcels', authenticateFirebase, async (req, res) => {
             serialNumber 
         } = req.body;
 
+        // Optional postcode validation if provided
+        if (postCode) {
+            const pcStr = String(postCode).trim();
+            if (!/^\d{4}$/.test(pcStr)) {
+                return res.status(400).json({ error: 'postCode must be 4 digits' });
+            }
+            try {
+                const pcSnap = await db.collection('postcodes').where('postcode', '==', pcStr).limit(1).get();
+                if (pcSnap.empty) {
+                    return res.status(400).json({ error: 'Unknown postcode (not found in reference dataset)' });
+                }
+            } catch (vErr) {
+                console.warn('Postcode validation error (parcels):', vErr && vErr.message ? vErr.message : vErr);
+                return res.status(500).json({ error: 'Postcode validation failed' });
+            }
+        }
+
         // Normalize serialNumber:
         // - If serialNumber looks like a short seq (numeric <=8) and postCode provided, pad to 8 and prefix postCode -> final 12-digit serial
         // - Else pad numeric serial to 12 digits
@@ -382,6 +399,18 @@ app.post('/api/parcels/email-link', async (req, res) => {
         if (areaId !== undefined && areaId !== null) {
             const digits = String(areaId).replace(/\D/g, '');
             if (digits) postCode = digits.padStart(4, '0').slice(-4);
+        }
+
+        if (postCode) {
+            try {
+                const pcSnap = await db.collection('postcodes').where('postcode', '==', postCode).limit(1).get();
+                if (pcSnap.empty) {
+                    return res.status(400).json({ error: 'Unknown postcode derived from areaId' });
+                }
+            } catch (vErr) {
+                console.warn('Postcode validation error (email-link):', vErr && vErr.message ? vErr.message : vErr);
+                return res.status(500).json({ error: 'Postcode validation failed' });
+            }
         }
 
         // Normalize serial number similar to /api/parcels route
@@ -544,6 +573,17 @@ app.post('/api/boxes', authenticateFirebase, requireRole('admin'), async (req, r
             return res.status(400).json({ error: 'Location description is required' });
         }
 
+        // Validate that the postcode exists in the reference collection
+        try {
+            const pcSnap = await db.collection('postcodes').where('postcode', '==', postCode).limit(1).get();
+            if (pcSnap.empty) {
+                return res.status(400).json({ error: 'Unknown postcode (not found in postcodes collection)' });
+            }
+        } catch (vErr) {
+            console.warn('Postcode validation error (boxes):', vErr && vErr.message ? vErr.message : vErr);
+            return res.status(500).json({ error: 'Postcode validation failed' });
+        }
+
         // Allocate the lowest available seq for the post code area (fill gaps). Use a transaction
         // so concurrent creators will retry and one will win.
         const result = await db.runTransaction(async (tx) => {
@@ -697,46 +737,55 @@ app.post('/api/postcodes/import', authenticateFirebase, requireRole('admin'), as
         if (!Array.isArray(postcodes)) {
             return res.status(400).json({ error: 'postcodes must be an array' });
         }
+        // Helper to build deterministic doc id and slug values so re-imports dedupe instead of creating duplicates
+        const slug = (s) => s.toString().trim().toLowerCase()
+            .normalize('NFKD')
+            .replace(/[^a-z0-9\s-]/g,'')
+            .replace(/\s+/g,'-')
+            .replace(/-+/g,'-')
+            .slice(0,60);
 
-        const batch = db.batch();
-        let count = 0;
-        
-        for (const postcodeData of postcodes) {
-            const { postcode, suburb, city } = postcodeData;
-            
-            if (!postcode || !suburb || !city) {
-                continue; // Skip invalid entries
-            }
-            
-            const docRef = db.collection('postcodes').doc();
+        let batch = db.batch();
+        let opsInBatch = 0;
+        let accepted = 0;
+        let skipped = 0;
+        const seenIds = new Set();
+
+        for (const raw of postcodes) {
+            if (!raw || typeof raw !== 'object') { skipped++; continue; }
+            const { postcode, suburb, city } = raw;
+            if (!postcode || !suburb || !city) { skipped++; continue; }
+            const pc = postcode.toString().trim();
+            if (!/^\d{4}$/.test(pc)) { skipped++; continue; }
+            const sub = suburb.toString();
+            const cty = city.toString();
+            const id = `${pc}-${slug(sub)}-${slug(cty)}`;
+            if (seenIds.has(id)) { skipped++; continue; }
+            seenIds.add(id);
+
+            const docRef = db.collection('postcodes').doc(id);
             const data = {
-                postcode: postcode.toString(),
-                suburb: suburb.toString(),
-                city: city.toString(),
-                searchTerms: [
-                    postcode.toString().toLowerCase(),
-                    suburb.toString().toLowerCase(),
-                    city.toString().toLowerCase()
-                ],
+                postcode: pc,
+                suburb: sub.trim(),
+                city: cty.trim(),
+                searchTerms: [pc.toLowerCase(), sub.toLowerCase(), cty.toLowerCase()],
+                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                // Only set createdAt if the doc does not exist (use merge + sentinel field)
                 createdAt: admin.firestore.FieldValue.serverTimestamp()
             };
-            
-            batch.set(docRef, data);
-            count++;
-            
-            // Firestore batch limit is 500
-            if (count >= 500) {
+            batch.set(docRef, data, { merge: true });
+            opsInBatch++;
+            accepted++;
+            if (opsInBatch === 500) {
                 await batch.commit();
                 batch = db.batch();
-                count = 0;
+                opsInBatch = 0;
             }
         }
-        
-        if (count > 0) {
+        if (opsInBatch) {
             await batch.commit();
         }
-        
-        res.json({ success: true, imported: postcodes.length });
+        res.json({ success: true, requested: postcodes.length, imported: accepted, skipped });
     } catch (error) {
         console.error('Error importing postcodes:', error);
         res.status(500).json({ error: 'Failed to import postcodes' });

@@ -3,7 +3,8 @@ const admin = require('../config/firebaseAdmin');
 // Verify Authorization: Bearer <idToken>; attach req.user = { uid, email }
 async function authenticateFirebase(req, res, next) {
   try {
-  if (process.env.NODE_ENV === 'test') { return next(); }
+  // Allow bypassing auth checks for local smoke tests when explicitly enabled
+  if (process.env.NODE_ENV === 'test' || process.env.FIREBASE_BYPASS_AUTH === '1') { return next(); }
     const authHeader = req.headers['authorization'] || req.headers['Authorization'];
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({ error: 'Missing Authorization Bearer token' });
@@ -27,7 +28,7 @@ async function authenticateFirebase(req, res, next) {
 function requireRole(requiredRole) {
   return async (req, res, next) => {
     try {
-  if (process.env.NODE_ENV === 'test') { return next(); }
+  if (process.env.NODE_ENV === 'test' || process.env.FIREBASE_BYPASS_AUTH === '1') { return next(); }
       if (!req.user || !req.user.uid) return res.status(401).json({ error: 'Unauthorized' });
 
       // Prefer custom claim `role`

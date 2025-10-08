@@ -103,7 +103,21 @@ window.SCBAuth = (function(){
     try { const u = firebase.auth().currentUser; return (u && u.email) || ''; } catch(e) { return ''; }
   }
 
+  async function getClaims(){
+    await ensureInit();
+    if (authReadyPromise) { try { await authReadyPromise; } catch (_) {} }
+    const user = firebase.auth().currentUser;
+    if (!user) return null;
+    try {
+      const idTokenResult = await user.getIdTokenResult();
+      return idTokenResult.claims || {};
+    } catch (e) {
+      console.error('Failed to get claims', e);
+      return null;
+    }
+  }
+
   async function ready(){ await ensureInit(); if (authReadyPromise) { try { await authReadyPromise; } catch(_) {} } return true; }
 
-  return { ensureInit, signIn, signUp, signOut, getToken, fetch: authFetch, getEmailSync, ready };
+  return { ensureInit, signIn, signUp, signOut, getToken, fetch: authFetch, getEmailSync, getClaims, ready };
 })();

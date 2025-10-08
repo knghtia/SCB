@@ -299,15 +299,24 @@ async function ensureAdminButtonVisibility() {
   try {
     if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready();
 
-    const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
-    if (!res.ok) throw new Error(`profile fetch failed (${res.status})`);
-    const data = await res.json();
-
-    if (data && data.role === 'admin') {
-      btn.style.display = 'inline-block';
-    } else {
-      btn.style.display = 'none';
+    // Check custom claims first (matches server-side auth logic)
+    let isAdmin = false;
+    try {
+      const claims = await SCBAuth.getClaims();
+      if (claims && claims.role === 'admin') isAdmin = true;
+    } catch (e) {
+      console.warn('Failed to check custom claims:', e);
     }
+
+    // Fallback: check Firestore role
+    if (!isAdmin) {
+      const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
+      if (!res.ok) throw new Error(`profile fetch failed (${res.status})`);
+      const data = await res.json();
+      if (data && data.role === 'admin') isAdmin = true;
+    }
+
+    btn.style.display = isAdmin ? 'inline-block' : 'none';
   } catch (e) {
     console.log('Admin role check failed:', e);
     btn.style.display = 'none';

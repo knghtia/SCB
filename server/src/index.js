@@ -730,72 +730,13 @@ app.get('/api/postcodes', authenticateFirebase, async (req, res) => {
 });
 
 // Bulk import postcodes - admin only
-app.post('/api/postcodes/import', authenticateFirebase, requireRole('admin'), async (req, res) => {
-    try {
-        const { postcodes } = req.body;
-        
-        if (!Array.isArray(postcodes)) {
-            return res.status(400).json({ error: 'postcodes must be an array' });
-        }
-        // Helper to build deterministic doc id and slug values so re-imports dedupe instead of creating duplicates
-        const slug = (s) => s.toString().trim().toLowerCase()
-            .normalize('NFKD')
-            .replace(/[^a-z0-9\s-]/g,'')
-            .replace(/\s+/g,'-')
-            .replace(/-+/g,'-')
-            .slice(0,60);
+// Note: Admin postcode import route removed – dataset managed externally and loaded once.
 
-        let batch = db.batch();
-        let opsInBatch = 0;
-        let accepted = 0;
-        let skipped = 0;
-        const seenIds = new Set();
-
-        for (const raw of postcodes) {
-            if (!raw || typeof raw !== 'object') { skipped++; continue; }
-            const { postcode, suburb, city } = raw;
-            if (!postcode || !suburb || !city) { skipped++; continue; }
-            const pc = postcode.toString().trim();
-            if (!/^\d{4}$/.test(pc)) { skipped++; continue; }
-            const sub = suburb.toString();
-            const cty = city.toString();
-            const id = `${pc}-${slug(sub)}-${slug(cty)}`;
-            if (seenIds.has(id)) { skipped++; continue; }
-            seenIds.add(id);
-
-            const docRef = db.collection('postcodes').doc(id);
-            const data = {
-                postcode: pc,
-                suburb: sub.trim(),
-                city: cty.trim(),
-                searchTerms: [pc.toLowerCase(), sub.toLowerCase(), cty.toLowerCase()],
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-                // Only set createdAt if the doc does not exist (use merge + sentinel field)
-                createdAt: admin.firestore.FieldValue.serverTimestamp()
-            };
-            batch.set(docRef, data, { merge: true });
-            opsInBatch++;
-            accepted++;
-            if (opsInBatch === 500) {
-                await batch.commit();
-                batch = db.batch();
-                opsInBatch = 0;
-            }
-        }
-        if (opsInBatch) {
-            await batch.commit();
-        }
-        res.json({ success: true, requested: postcodes.length, imported: accepted, skipped });
-    } catch (error) {
-        console.error('Error importing postcodes:', error);
-        res.status(500).json({ error: 'Failed to import postcodes' });
-    }
-});
-
-// Get parcels optionally filtered by postCode (ordered by date or createdAt desc)
+// Get parcels optionally filtered by postCode/areaId (ordered by date or createdAt desc)
 app.get('/api/parcels', authenticateFirebase, async (req, res) => {
     try {
-        const postCode = req.query.postCode;
+        // areaId and postCode are the same thing - accept either parameter
+        const postCode = req.query.postCode || req.query.areaId;
         const serialQuery = req.query.serial;
         let parcelsRef = db.collection('parcels');
         
@@ -813,7 +754,7 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
         }
 
         if (postCode) {
-            // Fetch parcels for this postCode without orderBy (avoids needing composite indexes), then sort in-memory
+            // Fetch parcels for this postCode/areaId without orderBy (avoids needing composite indexes), then sort in-memory
             const snap = await parcelsRef.where('postCode', '==', postCode).get();
             let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             data.sort((a, b) => {

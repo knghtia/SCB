@@ -101,12 +101,27 @@
       try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
       const uid = (localStorage.getItem('uid') || '').trim();
       if (!uid){ window.location.replace('/home'); return; }
+      
+      // Check custom claims first (matches server-side auth logic)
+      try {
+        const claims = await SCBAuth.getClaims();
+        if (claims && claims.role === 'admin') return; // Authorized via custom claims
+      } catch (e) {
+        console.warn('Failed to check custom claims:', e);
+      }
+      
+      // Fallback: check Firestore role (consistent with server middleware)
       try {
         const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(uid)}`);
         if (!res.ok) throw new Error('profile fetch failed');
         const data = await res.json();
-        if (!data || data.role !== 'admin') { window.location.replace('/home'); return; }
-      } catch (e){ window.location.replace('/home'); return; }
+        if (data && data.role === 'admin') return; // Authorized via Firestore
+      } catch (e){ 
+        console.warn('Failed to check Firestore role:', e);
+      }
+      
+      // Neither source granted admin role
+      window.location.replace('/home');
     }
     // Invoke guard ASAP
     ensureAdminAccess();

@@ -124,6 +124,20 @@ app.get('/api/firebase-config', (req, res) => {
     });
 });
 
+// Return current user info using token claims only (source of truth for role)
+app.get('/api/me', authenticateFirebase, async (req, res) => {
+    try {
+        const claims = (req.user && req.user.claims) || {};
+        return res.json({
+            uid: req.user && req.user.uid ? req.user.uid : null,
+            email: req.user && req.user.email ? req.user.email : null,
+            role: claims.role || 'user'
+        });
+    } catch (e) {
+        return res.status(500).json({ error: 'me_failed' });
+    }
+});
+
 
 // Get user profile by email
 app.get('/api/profile/:email', authenticateFirebase, async (req, res) => {
@@ -730,72 +744,13 @@ app.get('/api/postcodes', authenticateFirebase, async (req, res) => {
 });
 
 // Bulk import postcodes - admin only
-app.post('/api/postcodes/import', authenticateFirebase, requireRole('admin'), async (req, res) => {
-    try {
-        const { postcodes } = req.body;
-        
-        if (!Array.isArray(postcodes)) {
-            return res.status(400).json({ error: 'postcodes must be an array' });
-        }
-        // Helper to build deterministic doc id and slug values so re-imports dedupe instead of creating duplicates
-        const slug = (s) => s.toString().trim().toLowerCase()
-            .normalize('NFKD')
-            .replace(/[^a-z0-9\s-]/g,'')
-            .replace(/\s+/g,'-')
-            .replace(/-+/g,'-')
-            .slice(0,60);
-
-        let batch = db.batch();
-        let opsInBatch = 0;
-        let accepted = 0;
-        let skipped = 0;
-        const seenIds = new Set();
-
-        for (const raw of postcodes) {
-            if (!raw || typeof raw !== 'object') { skipped++; continue; }
-            const { postcode, suburb, city } = raw;
-            if (!postcode || !suburb || !city) { skipped++; continue; }
-            const pc = postcode.toString().trim();
-            if (!/^\d{4}$/.test(pc)) { skipped++; continue; }
-            const sub = suburb.toString();
-            const cty = city.toString();
-            const id = `${pc}-${slug(sub)}-${slug(cty)}`;
-            if (seenIds.has(id)) { skipped++; continue; }
-            seenIds.add(id);
-
-            const docRef = db.collection('postcodes').doc(id);
-            const data = {
-                postcode: pc,
-                suburb: sub.trim(),
-                city: cty.trim(),
-                searchTerms: [pc.toLowerCase(), sub.toLowerCase(), cty.toLowerCase()],
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-                // Only set createdAt if the doc does not exist (use merge + sentinel field)
-                createdAt: admin.firestore.FieldValue.serverTimestamp()
-            };
-            batch.set(docRef, data, { merge: true });
-            opsInBatch++;
-            accepted++;
-            if (opsInBatch === 500) {
-                await batch.commit();
-                batch = db.batch();
-                opsInBatch = 0;
-            }
-        }
-        if (opsInBatch) {
-            await batch.commit();
-        }
-        res.json({ success: true, requested: postcodes.length, imported: accepted, skipped });
-    } catch (error) {
-        console.error('Error importing postcodes:', error);
-        res.status(500).json({ error: 'Failed to import postcodes' });
-    }
-});
+// Note: Admin postcode import route removed – dataset managed externally and loaded once.
 
 // Get parcels optionally filtered by postCode (ordered by date or createdAt desc)
 app.get('/api/parcels', authenticateFirebase, async (req, res) => {
     try {
         const postCode = req.query.postCode;
+        const areaIdRaw = req.query.areaId;
         const serialQuery = req.query.serial;
         let parcelsRef = db.collection('parcels');
         
@@ -810,6 +765,41 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
             const snap = await parcelsRef.where('serialNumber', '==', targetSerial).get();
             const data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             return res.json(data);
+        }
+
+        // Filter by areaId if provided (server-side filtering to avoid over-fetching)
+        if (areaIdRaw) {
+            const digits = String(areaIdRaw).replace(/\D/g, '');
+            const limit = parseInt(req.query.limit) || 200;
+            let merged = [];
+
+            // If 4 digits, treat as postCode and fetch parcels for that postcode
+            if (digits.length === 4) {
+                try {
+                    const snap = await parcelsRef.where('postCode', '==', digits).get();
+                    merged = merged.concat(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+                } catch (_) {}
+            }
+            // Also support 2-digit areaId (exact match on stored areaId field)
+            if (digits.length === 2) {
+                try {
+                    const snap = await parcelsRef.where('areaId', '==', digits).get();
+                    merged = merged.concat(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+                } catch (_) {}
+            }
+            // Deduplicate by id
+            const map = new Map();
+            merged.forEach(d => map.set(d.id, d));
+            const data = Array.from(map.values());
+            // Sort newest first
+            data.sort((a, b) => {
+                const ta = a.deliveredAt || a.date || a.createdAt || null;
+                const tb = b.deliveredAt || b.date || b.createdAt || null;
+                const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
+                const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
+                return vb - va;
+            });
+            return res.json(data.slice(0, limit));
         }
 
         if (postCode) {

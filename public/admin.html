@@ -98,15 +98,13 @@
 
     // Admin-only access guard
     async function ensureAdminAccess(){
-      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){}
-      const uid = (localStorage.getItem('uid') || '').trim();
-      if (!uid){ window.location.replace('/home'); return; }
+      try { if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready(); } catch(_){ }
       try {
-        const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(uid)}`);
-        if (!res.ok) throw new Error('profile fetch failed');
+        const res = await SCBAuth.fetch('/api/me');
+        if (!res.ok) throw new Error('me fetch failed');
         const data = await res.json();
         if (!data || data.role !== 'admin') { window.location.replace('/home'); return; }
-      } catch (e){ window.location.replace('/home'); return; }
+      } catch (e) { window.location.replace('/home'); return; }
     }
     // Invoke guard ASAP
     ensureAdminAccess();

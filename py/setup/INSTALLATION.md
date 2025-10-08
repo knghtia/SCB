@@ -93,13 +93,6 @@ Advanced
 
 - If you prefer not to use a virtualenv, install pip packages system-wide with caution.
 
-Questions or next steps
------------------------
-If you want, I can:
-- Add a libcamera capture fallback to `py/app.py`.
-- Create a Windows PowerShell-friendly setup script if you plan to test on Windows with a webcam.
-- Add small unit tests for the QR URL generation.
-
 Quick test: camera and QR scan
 ------------------------------
 Use the standalone scanner to verify camera + QR decoding:

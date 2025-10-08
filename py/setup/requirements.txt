@@ -1,8 +1,10 @@
-opencv-python
-Pillow
-qrcode[pil]
-pyzbar
-gpiozero
-RPi.GPIO
-luma.oled
-adafruit-circuitpython-ssd1306
+opencv-python-headless==4.8.0.76
+numpy==1.26.4
+pyzbar==0.1.8
+qrcode==7.4.3
+Pillow==10.1.0
+# RPi.GPIO is platform-specific; on Raspberry Pi use the system package python3-rpi.gpio
+# For non-Pi development, gpiozero can be used as a mock. We include the package name
+# here for completeness but pip may not install it on non-ARM platforms.
+RPi.GPIO==0.8.0
+Adafruit-SSD1306==1.7.2

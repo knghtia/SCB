@@ -227,7 +227,17 @@
         if(!res.ok) throw new Error('Failed to fetch profile');
         const data = await res.json();
 
-        if (data?.role === 'admin') document.getElementById('adminButton').style.display = '';
+        // Check admin role: prefer custom claims, fallback to Firestore
+        let isAdmin = false;
+        try {
+          const claims = await SCBAuth.getClaims();
+          if (claims && claims.role === 'admin') isAdmin = true;
+        } catch (e) {
+          console.warn('Failed to check custom claims:', e);
+        }
+        if (!isAdmin && data?.role === 'admin') isAdmin = true;
+        if (isAdmin) document.getElementById('adminButton').style.display = '';
+
         if (data?.name)    document.getElementById('userName').value = data.name;
         if (data?.address) document.getElementById('userAddress').value = data.address;
         if (data?.phone)   document.getElementById('userPhone').value = data.phone;

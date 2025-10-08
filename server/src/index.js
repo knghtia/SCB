@@ -124,20 +124,6 @@ app.get('/api/firebase-config', (req, res) => {
     });
 });
 
-// Return current user info using token claims only (source of truth for role)
-app.get('/api/me', authenticateFirebase, async (req, res) => {
-    try {
-        const claims = (req.user && req.user.claims) || {};
-        return res.json({
-            uid: req.user && req.user.uid ? req.user.uid : null,
-            email: req.user && req.user.email ? req.user.email : null,
-            role: claims.role || 'user'
-        });
-    } catch (e) {
-        return res.status(500).json({ error: 'me_failed' });
-    }
-});
-
 
 // Get user profile by email
 app.get('/api/profile/:email', authenticateFirebase, async (req, res) => {
@@ -746,11 +732,11 @@ app.get('/api/postcodes', authenticateFirebase, async (req, res) => {
 // Bulk import postcodes - admin only
 // Note: Admin postcode import route removed – dataset managed externally and loaded once.
 
-// Get parcels optionally filtered by postCode (ordered by date or createdAt desc)
+// Get parcels optionally filtered by postCode/areaId (ordered by date or createdAt desc)
 app.get('/api/parcels', authenticateFirebase, async (req, res) => {
     try {
-        const postCode = req.query.postCode;
-        const areaIdRaw = req.query.areaId;
+        // areaId and postCode are the same thing - accept either parameter
+        const postCode = req.query.postCode || req.query.areaId;
         const serialQuery = req.query.serial;
         let parcelsRef = db.collection('parcels');
         
@@ -767,43 +753,8 @@ app.get('/api/parcels', authenticateFirebase, async (req, res) => {
             return res.json(data);
         }
 
-        // Filter by areaId if provided (server-side filtering to avoid over-fetching)
-        if (areaIdRaw) {
-            const digits = String(areaIdRaw).replace(/\D/g, '');
-            const limit = parseInt(req.query.limit) || 200;
-            let merged = [];
-
-            // If 4 digits, treat as postCode and fetch parcels for that postcode
-            if (digits.length === 4) {
-                try {
-                    const snap = await parcelsRef.where('postCode', '==', digits).get();
-                    merged = merged.concat(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-                } catch (_) {}
-            }
-            // Also support 2-digit areaId (exact match on stored areaId field)
-            if (digits.length === 2) {
-                try {
-                    const snap = await parcelsRef.where('areaId', '==', digits).get();
-                    merged = merged.concat(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-                } catch (_) {}
-            }
-            // Deduplicate by id
-            const map = new Map();
-            merged.forEach(d => map.set(d.id, d));
-            const data = Array.from(map.values());
-            // Sort newest first
-            data.sort((a, b) => {
-                const ta = a.deliveredAt || a.date || a.createdAt || null;
-                const tb = b.deliveredAt || b.date || b.createdAt || null;
-                const va = ta && ta.seconds ? ta.seconds * 1000 : (ta ? new Date(ta).getTime() : 0);
-                const vb = tb && tb.seconds ? tb.seconds * 1000 : (tb ? new Date(tb).getTime() : 0);
-                return vb - va;
-            });
-            return res.json(data.slice(0, limit));
-        }
-
         if (postCode) {
-            // Fetch parcels for this postCode without orderBy (avoids needing composite indexes), then sort in-memory
+            // Fetch parcels for this postCode/areaId without orderBy (avoids needing composite indexes), then sort in-memory
             const snap = await parcelsRef.where('postCode', '==', postCode).get();
             let data = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
             data.sort((a, b) => {

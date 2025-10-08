@@ -178,6 +178,19 @@
       if (!isLoggedIn() || !currentUid()) { btn.style.display = 'none'; return; }
       try {
         if (window.SCBAuth && SCBAuth.ready) await SCBAuth.ready();
+        
+        // Check custom claims first (matches server-side auth logic)
+        try {
+          const claims = await SCBAuth.getClaims();
+          if (claims && claims.role === 'admin') { 
+            btn.style.display = 'inline-block'; 
+            return; 
+          }
+        } catch (e) {
+          console.warn('Failed to check custom claims:', e);
+        }
+        
+        // Fallback: check Firestore role
         const res = await SCBAuth.fetch(`/api/profile/${encodeURIComponent(currentUid())}`);
         if (!res.ok) throw new Error('profile fetch failed');
         const data = await res.json();

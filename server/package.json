@@ -5,19 +5,11 @@
   "scripts": {
     "start": "node ./src/index.js",
     "dev": "nodemon ./src/index.js",
-    "test": "jest --passWithNoTests",
-    "import-postcodes": "node ./scripts/importPostcodes.js",
-    "import-postcodes:comprehensive": "node ./scripts/importPostcodes.js",
-    "import-postcodes:official": "node ./scripts/importPostcodes.js --official",
-    "import-postcodes:csv": "node ./scripts/importPostcodes.js",
-    "postcodes:transform": "node ./scripts/transformPostcodes.js ../data/nz_postcodes.csv ../data/nz_postcodes_clean.csv --city-source=territory",
-    "postcodes:import": "node ./scripts/importPostcodes.js ../data/nz_postcodes_clean.csv",
-    "postcodes:smoke": "node ./scripts/smokeTestPostcodes.js"
+    "test": "jest --passWithNoTests"
   },
   "dependencies": {
     "@emailjs/nodejs": "^5.0.2",
     "canvas": "^3.1.0",
-    "csv-parser": "^3.0.0",
     "dotenv": "^16.5.0",
     "ejs": "^3.1.10",
     "express": "^5.1.0",

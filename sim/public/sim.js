@@ -74,7 +74,7 @@ function updateSystemState(newState) {
       scanPickupBtn.disabled = false;
       qrGenerator.style.display = "block";
       boxImage.src = "images/locked.png";
-      //lockSound.play();
+      lockSound.play();
 
       break;
     case SystemState.SCANNING_PICKUP_CODE:

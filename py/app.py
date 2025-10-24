@@ -137,73 +137,7 @@ def extract_pickup_code(s: str) -> Optional[str]:
     return None
 
 
-# --- Persistence helpers for a single 'code' file stored next to this script ---
-def _persisted_code_path() -> str:
-    return os.path.join(os.path.dirname(__file__), "code")
-
-
-def read_persisted_code() -> Optional[str]:
-    """Return the 4-digit code from the local `code` file if present and valid."""
-    p = _persisted_code_path()
-    try:
-        if os.path.isfile(p):
-            with open(p, "r", encoding="utf-8") as fh:
-                s = fh.read().strip()
-                if re.fullmatch(r"\d{4}", s):
-                    return s
-    except Exception:
-        pass
-    return None
-
-
-def write_persisted_code(code: str) -> None:
-    """Atomically write the 4-digit code to the local `code` file (overwrite).
-
-    Returns True on success, False on failure.
-    """
-    p = _persisted_code_path()
-    tmp = p + ".tmp"
-    # Try a few times to avoid transient FS issues
-    for attempt in range(3):
-        try:
-            # Write to a temp file in the same directory then atomically replace
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(code)
-                fh.flush()
-                try:
-                    os.fsync(fh.fileno())
-                except Exception:
-                    # fsync may not be available on all platforms/filesystems
-                    pass
-            try:
-                os.replace(tmp, p)
-            except Exception:
-                # fallback to rename if replace fails on some platforms
-                os.rename(tmp, p)
-            return True
-        except Exception as e:
-            print(f"[ERROR] write_persisted_code attempt {attempt+1} failed: {e}")
-            try:
-                time.sleep(0.05)
-            except Exception:
-                pass
-    # Cleanup temp file if present
-    try:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-    except Exception:
-        pass
-    return False
-
-
-def clear_persisted_code() -> None:
-    """Remove the local `code` file if it exists."""
-    p = _persisted_code_path()
-    try:
-        if os.path.exists(p):
-            os.remove(p)
-    except Exception:
-        pass
+# Persistence via a local file was removed
 
 
 @dataclass
@@ -679,10 +613,8 @@ def main():
         # If there's a persisted code file, start the solenoid in locked
         # state to avoid toggling (which causes a pulse). Otherwise start
         # unlocked.
-        try:
-            persisted_on_start = read_persisted_code() is not None
-        except Exception:
-            persisted_on_start = False
+        # Local file persistence removed; always start unlocked by default.
+        persisted_on_start = False
         solenoid = Solenoid(pin=pin, active_low=active_low, initial_locked=persisted_on_start)
         print(f"Solenoid configured: pin={pin}, active_low={active_low}")
         cam_device = int(os.getenv("CAM_DEVICE", "0"))
@@ -691,61 +623,7 @@ def main():
         camera = Camera(device=cam_device, width=cam_width, height=cam_height)
 
         while True:
-            # Check for a persisted code file in the app directory. If present
-            # we begin in the locked state and wait for that code to be scanned.
-            persisted = read_persisted_code()
-            if persisted:
-                # Locked: wait for the pickup code to be presented
-                state = SystemState.SCANNING_PICKUP_CODE
-                print("State:", state, "(box LOCKED - waiting for pickup code)")
-                solenoid.lock()
-                if oled:
-                    # Show the requested locked startup message, then start scanning
-                    oled_show_text(oled, ["Press Button to Scan", "Waiting", "", "Locked"])
-                    try:
-                        time.sleep(0.2)
-                    except Exception:
-                        pass
-                    oled_show_text(oled, ["Scanning...", "Hold QR to camera"]) 
-
-                def pickup_predicate_locked(s: str) -> bool:
-                    decoded = extract_pickup_code(s)
-                    if decoded is not None:
-                        decoded = decoded.strip()
-                    p = persisted.strip() if persisted is not None else None
-                    ok = decoded is not None and (decoded == p or decoded == MASTER_CODE)
-                    if not ok and decoded is not None:
-                        print("Invalid pickup code scanned. Try again.")
-                    return ok
-
-                scanned_pickup_raw = scan_loop(
-                    camera,
-                    status_text="Scan PICKUP QR (base64 of 4-digit code)",
-                    predicate=pickup_predicate_locked,
-                    oled=oled,
-                )
-
-                if not scanned_pickup_raw:
-                    print("Canceled during pickup code scan. Returning to READY.")
-                    oled_clear(oled)
-                    continue
-
-                # Verified: unlock and clear persisted code
-                state = SystemState.OPENED
-                print("State:", state, "- Code verified! UNLOCKING box...")
-                solenoid.unlock()
-                try:
-                    clear_persisted_code()
-                except Exception:
-                    pass
-                if oled:
-                    oled_show_text(oled, ["Unlocked", ""]) 
-                time.sleep(3)
-                print("Resetting system to READY (box remains UNLOCKED until next cycle).")
-                oled_clear(oled)
-                continue
-
-            # No persisted code: normal delivery start (box UNLOCKED)
+            # No local-persistence support: normal delivery start (box UNLOCKED)
             state = SystemState.SCANNING_EMAIL
             print("State:", state, "(box UNLOCKED)")
             solenoid.unlock()
@@ -777,25 +655,11 @@ def main():
                 continue
             print("Email QR detected and validated.")
 
-            # CODE_GENERATED: create pickup code, persist it, lock the box and show pickup QR
+            # CODE_GENERATED: create pickup code, lock the box and show pickup QR
             state = SystemState.CODE_GENERATED
             pickup_code = generate_pickup_code()
-            # Persist the code so device remains locked across restarts until
-            # the recipient uses the code.
-            saved = False
-            try:
-                saved = write_persisted_code(pickup_code)
-            except Exception as e:
-                print("[ERROR] write_persisted_code raised:", e)
-                saved = False
-            if not saved:
-                print("[ERROR] Failed to persist pickup code to disk.")
-                if oled:
-                    try:
-                        oled_show_text(oled, ["Failed to save code", "Please retry", "", ""]) 
-                        time.sleep(2)
-                    except Exception:
-                        pass
+            # Note: local file persistence removed — pickup code is kept in-memory
+            # for verification during this process lifetime only.
             code_b64 = btoa(pickup_code)
             area_b64 = btoa(AREA_ID)
             ser_b64 = btoa(str(SER_ID))
@@ -882,11 +746,7 @@ def main():
             # OPENED: unlock and allow recipient to remove package
             state = SystemState.OPENED
             print("State:", state, "- Code verified! UNLOCKING box...")
-            # Clear persisted code now that it's been used
-            try:
-                clear_persisted_code()
-            except Exception:
-                pass
+            # No persisted file to clear (persistence removed).
             solenoid.unlock()
             if oled:
                 oled_show_text(oled, ["Unlocked", ""]) 

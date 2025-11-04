@@ -348,7 +348,7 @@ app.post('/api/parcels', authenticateFirebase, async (req, res) => {
             }
         }
 
-        // Normalize serialNumber:
+    // Normalize serialNumber:
         // - If serialNumber looks like a short seq (numeric <=8) and postCode provided, pad to 8 and prefix postCode -> final 12-digit serial
         // - Else pad numeric serial to 12 digits
         let finalSerial = null;
@@ -364,6 +364,18 @@ app.post('/api/parcels', authenticateFirebase, async (req, res) => {
             }
         }
 
+        // If postCode not provided but serialNumber contains a 12-digit canonical form,
+        // derive postCode from it so parcels are stored with postCode for querying.
+        let storePostCode = postCode || null;
+        try {
+            const digits = String(finalSerial || '').replace(/\D/g, '');
+            if (!storePostCode && digits && digits.length >= 12) {
+                storePostCode = digits.slice(0, 4);
+            }
+        } catch (e) {
+            // ignore
+        }
+
         await db.collection('parcels').add({
             courierId,
             createdAt: createdAt === 'FIREBASE_TIMESTAMP' ? admin.firestore.FieldValue.serverTimestamp() : createdAt,
@@ -373,7 +385,7 @@ app.post('/api/parcels', authenticateFirebase, async (req, res) => {
             recipientId,
             retrievedAt,
             status,
-            postCode,
+            postCode: storePostCode,
             serialNumber: finalSerial
         });
         res.json({ success: true });
@@ -427,6 +439,16 @@ app.post('/api/parcels/email-link', async (req, res) => {
             }
         }
 
+        // If we couldn't derive postCode earlier from areaId, but the serial is
+        // a canonical 12-digit form, derive postCode from it so it is stored.
+        let storePostCode = postCode || null;
+        try {
+            const digits = String(finalSerial || '').replace(/\D/g, '');
+            if (!storePostCode && digits && digits.length >= 12) {
+                storePostCode = digits.slice(0, 4);
+            }
+        } catch (e) {}
+
         await db.collection('parcels').add({
             courierId,
             createdAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -436,7 +458,7 @@ app.post('/api/parcels/email-link', async (req, res) => {
             recipientId,
             retrievedAt: null,
             status: null,
-            postCode,
+            postCode: storePostCode,
             areaId: areaId || null,
             serialNumber: finalSerial
         });

@@ -70,11 +70,27 @@
 
       // --- Post parcel data to database (no auth) ---
       try {
+        // Decode values safely. Some parameters may be base64-encoded; when decoding fails
+        // fall back to the raw value. Also avoid sending placeholder area codes like "0000"
+        const safeAtob = (v) => {
+          if (!v) return null;
+          try { return atob(v); } catch (e) { return v; }
+        };
+
+        let areaDecoded = safeAtob(areaID);
+        // If area decodes to a string of zeros or a falsy value, treat as null so server
+        // doesn't attempt postcode validation against an invalid code like "0000".
+        if (areaDecoded && /^0+$/.test(String(areaDecoded))) areaDecoded = null;
+
+        const serialDecoded = safeAtob(serID);
+
         const payload = {
           email: atob(email),
+          // Keep qrKeyId as provided (the system expects this in the same form used across
+          // other pages), but decode area/serial for storage/lookup where meaningful.
           qrKeyId: code,
-          areaId: areaID ? atob(areaID) : null,
-          serialNumber: serID ? atob(serID) : null
+          areaId: areaDecoded,
+          serialNumber: serialDecoded || null
         };
         const res = await fetch('/api/parcels/email-link', {
           method: 'POST',

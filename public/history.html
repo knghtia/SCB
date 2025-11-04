@@ -363,7 +363,28 @@
           return;
         }
 
-        const rows = data.map(d => {
+        // Enrich parcels with box locationDescription/address when areaName is missing.
+        // We do this by calling the server endpoint /api/parcels/box-location?c=<qrKeyId>
+        const enriched = await Promise.all(data.map(async (d) => {
+          if (d.areaName) return d;
+          if (!d.qrKeyId) return d;
+          try {
+            const resp = await SCBAuth.fetch(`/api/parcels/box-location?c=${encodeURIComponent(d.qrKeyId)}`);
+            if (!resp.ok) return d;
+            const j = await resp.json().catch(() => ({}));
+            const locationDescription = j.locationDescription || null;
+            const address = j.address || null;
+            // Prefer areaName if it's available, else use the human-readable locationDescription or address
+            return {
+              ...d,
+              areaName: locationDescription || (address ? `${address.streetNumber || ''} ${address.streetName || ''} ${address.city || ''}`.trim() : null)
+            };
+          } catch (e) {
+            return d;
+          }
+        }));
+
+        const rows = enriched.map(d => {
           const ms = tsToMs(d.createdAt) || tsToMs(d.date) || Date.now();
           const dateStr = new Date(ms).toLocaleString();
           const areaLoc = d.areaName

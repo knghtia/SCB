@@ -694,7 +694,7 @@ def main():
 
             # After minimum display time, show waiting prompt
             if oled:
-                oled_show_text(oled, ["Press Button to Scan", "Waiting...", "", "Locked"]) 
+                oled_show_text(oled, ["Press Button to Scan", "Waiting...", "", "Locked"])
 
             # Wait for either edge (press or release) to count as active
             if GPIO is not None:
